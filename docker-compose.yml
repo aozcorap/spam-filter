@@ -1,0 +1,12 @@
+services:
+  spamfilter:
+    build: .
+    container_name: spamfilter
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    # Geteilter Server: Ressourcen begrenzen, damit andere Apps nicht leiden.
+    mem_limit: 192m
+    cpus: 0.25
+    # Kein Port nach außen, kein nginx-Eingriff nötig.

@@ -1,0 +1,85 @@
+name: Deploy auf Hetzner
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = ausrollen, train = einmalig aus dem Postfach lernen"
+        type: choice
+        options: [deploy, train]
+        default: deploy
+      live:
+        description: "true = Mails wirklich verschieben, false = nur Trockenlauf"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths-ignore: ["README.md", "tests/**"]
+
+concurrency: deploy-hetzner
+
+env:
+  HOST: 204.168.249.66
+  DIR: /opt/spam-filter
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets prüfen
+        env:
+          IMAP_PASSWORD: ${{ secrets.IMAP_PASSWORD }}
+        run: |
+          case "$IMAP_PASSWORD" in *"'"*) echo "IMAP_PASSWORD darf kein ' enthalten"; exit 1;; esac
+
+      - name: SSH vorbereiten
+        env:
+          KEY: ${{ secrets.HETZNER_SSH_KEY }}
+        run: |
+          test -n "$KEY" || { echo "Secret HETZNER_SSH_KEY fehlt"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id
+          chmod 600 ~/.ssh/id
+          ssh-keyscan -t ed25519 "$HOST" >> ~/.ssh/known_hosts
+          printf 'Host srv\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/id\n  IdentitiesOnly yes\n' "$HOST" > ~/.ssh/config
+
+      - name: Code übertragen
+        run: |
+          ssh srv "mkdir -p $DIR/data"
+          tar czf - Dockerfile docker-compose.yml spamfilter | ssh srv "cd $DIR && tar xzf -"
+
+      - name: Konfiguration schreiben
+        env:
+          IMAP_USER: ${{ secrets.IMAP_USER }}
+          IMAP_PASSWORD: ${{ secrets.IMAP_PASSWORD }}
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          SPAM_FOLDER: ${{ vars.SPAM_FOLDER }}
+          HAM_FOLDERS: ${{ vars.HAM_FOLDERS }}
+          LIVE: ${{ inputs.live }}
+        run: |
+          test -n "$IMAP_USER" && test -n "$IMAP_PASSWORD" || { echo "IMAP_USER/IMAP_PASSWORD fehlen"; exit 1; }
+          # Beim automatischen Lauf (push) bleibt die bisherige Einstellung für DRY_RUN erhalten.
+          DRY=1; [ "$LIVE" = "true" ] && DRY=0
+          {
+            echo "IMAP_HOST=imap.ionos.de"
+            echo "IMAP_USER='$IMAP_USER'"
+            echo "IMAP_PASSWORD='$IMAP_PASSWORD'"
+            echo "SPAM_FOLDER='${SPAM_FOLDER:-Spam}'"
+            echo "HAM_FOLDERS='${HAM_FOLDERS:-INBOX}'"
+            [ -n "$NTFY_URL" ] && echo "NTFY_URL='$NTFY_URL'"
+            echo "DRY_RUN=$DRY"
+          } | ssh srv "umask 077; cat > $DIR/.env.new"
+          if [ "${{ github.event_name }}" = push ]; then
+            ssh srv "cd $DIR && grep -v '^DRY_RUN=' .env.new > .env.tmp && { grep '^DRY_RUN=' .env 2>/dev/null || echo DRY_RUN=1; } >> .env.tmp && mv .env.tmp .env && rm -f .env.new"
+          else
+            ssh srv "cd $DIR && mv .env.new .env"
+          fi
+
+      - name: Einmalig lernen
+        if: inputs.action == 'train'
+        run: ssh srv "cd $DIR && docker compose build && docker compose run --rm spamfilter python -m spamfilter train"
+
+      - name: Starten
+        run: ssh srv "cd $DIR && docker compose up -d --build && sleep 5 && docker compose logs --tail 20 spamfilter"
