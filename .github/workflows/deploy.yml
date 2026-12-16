@@ -66,6 +66,10 @@ jobs:
           case "$WEB_TOKEN" in *"'"*) echo "WEB_TOKEN darf kein ' enthalten"; exit 1;; esac
           # Beim automatischen Lauf (push) bleibt die bisherige Einstellung für DRY_RUN erhalten.
           DRY=1; [ "$LIVE" = "true" ] && DRY=0
+          # Zeilenumbrüche aus Eingaben entfernen (häufig beim Einfügen von Secrets)
+          IMAP_USER=$(printf '%s' "$IMAP_USER" | tr -d '\r\n')
+          IMAP_PASSWORD=$(printf '%s' "$IMAP_PASSWORD" | tr -d '\r\n')
+          WEB_TOKEN=$(printf '%s' "$WEB_TOKEN" | tr -d '\r\n')
           {
             echo "IMAP_HOST=imap.ionos.de"
             echo "IMAP_USER='$IMAP_USER'"
