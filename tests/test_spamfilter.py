@@ -114,3 +114,62 @@ class Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        import json, threading, time
+        from http.server import ThreadingHTTPServer
+        from spamfilter.web import make_handler
+        self.d = Path(tempfile.mkdtemp())
+        (self.d / "decisions.jsonl").write_text(
+            json.dumps({"ts": int(time.time()), "action": "moved", "mid": "<a@b>", "frm": "x@y.top", "subject": "<script>Gewinn"}) + "\n")
+        self.calls = []
+        outer = self
+
+        class MB:
+            def find_by_mid(s, f, mid): return 7
+            def move(s, f, uid, dest): outer.calls.append((f, uid, dest))
+            def close(s): pass
+
+        h = make_handler("geheimgeheimgeheim", self.d, MB, "Spam", "INBOX")
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), h)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_port}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+
+    def _req(self, path, data=None, cookie=None):
+        import urllib.request, urllib.error
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k): return None
+        op = urllib.request.build_opener(NoRedirect)
+        r = urllib.request.Request(self.base + path, data=data, headers={"Cookie": cookie} if cookie else {})
+        try:
+            resp = op.open(r)
+            return resp.status, resp.read().decode(), resp.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(), e.headers
+
+    def test_requires_login(self):
+        code, body, _ = self._req("/")
+        self.assertIn("Anmelden", body)
+        self.assertNotIn("Gewinn", body)
+        code, _, _ = self._req("/rescue", b"mid=%3Ca%40b%3E")
+        self.assertEqual(code, 401)
+        self.assertEqual(self.calls, [])
+
+    def test_login_list_escape_and_rescue(self):
+        code, _, h = self._req("/login", b"t=falsch")
+        self.assertNotIn("Set-Cookie", h)
+        code, _, h = self._req("/login", b"t=geheimgeheimgeheim")
+        self.assertEqual(code, 303)
+        ck = h["Set-Cookie"].split(";")[0]
+        self.assertNotIn("geheimgeheimgeheim", ck)
+        code, body, _ = self._req("/", cookie=ck)
+        self.assertIn("&lt;script&gt;Gewinn", body)
+        self.assertNotIn("<script>Gewinn", body)
+        code, _, _ = self._req("/rescue", b"mid=%3Ca%40b%3E", cookie=ck)
+        self.assertEqual(code, 303)
+        self.assertEqual(self.calls, [("Spam", 7, "INBOX")])

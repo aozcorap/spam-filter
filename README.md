@@ -13,3 +13,8 @@ Einstellungen über Umgebungsvariablen: `IMAP_USER`, `IMAP_PASSWORD` (Pflicht), 
 Tests: `python -m unittest discover -s tests -t .`
 
 Standard ist der Trockenlauf: `data/decisions.jsonl` zeigt, was verschoben würde.
+
+## Web-Oberfläche
+`python -m spamfilter web` (Port 8080, Zugangscode `WEB_TOKEN`, mind. 16 Zeichen). Zeigt Aussortiertes und holt Fehlgriffe mit "Doch kein Spam" zurück.
+Erreichbar unter `https://spam.204-168-249-66.sslip.io`, nachdem der Workflow einmal mit Aktion `nginx` gelaufen ist.
+Zusätzliches Secret dafür: `WEB_TOKEN`.

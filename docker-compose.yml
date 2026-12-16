@@ -1,6 +1,7 @@
 services:
   spamfilter:
     build: .
+    image: spamfilter:local
     container_name: spamfilter
     restart: unless-stopped
     env_file: .env
@@ -9,4 +10,18 @@ services:
     # Geteilter Server: Ressourcen begrenzen, damit andere Apps nicht leiden.
     mem_limit: 192m
     cpus: 0.25
-    # Kein Port nach außen, kein nginx-Eingriff nötig.
+
+  web:
+    image: spamfilter:local
+    container_name: spamfilter-web
+    restart: unless-stopped
+    command: ["python", "-m", "spamfilter", "web"]
+    env_file: .env
+    volumes:
+      - ./data:/data
+    # Nur lokal erreichbar, von außen nur über nginx (HTTPS + Zugangscode).
+    ports:
+      - "127.0.0.1:3200:8080"
+    mem_limit: 96m
+    cpus: 0.15
+    depends_on: [spamfilter]

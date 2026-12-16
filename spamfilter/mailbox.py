@@ -54,3 +54,12 @@ class Mailbox:
             raise RuntimeError("COPY fehlgeschlagen")
         self.conn.uid("STORE", str(uid), "+FLAGS", r"(\Deleted)")
         self.conn.expunge()
+
+    def find_by_mid(self, folder: str, mid: str) -> int | None:
+        """UID der Mail mit dieser Message-ID, oder None."""
+        if not mid.isascii() or '"' in mid or "\\" in mid or "\n" in mid:
+            return None
+        self._select(folder)
+        typ, data = self.conn.uid("SEARCH", None, "HEADER", "Message-ID", f'"{mid}"')
+        uids = data[0].split() if typ == "OK" and data and data[0] else []
+        return int(uids[-1]) if uids else None

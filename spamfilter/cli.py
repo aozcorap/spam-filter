@@ -48,9 +48,12 @@ def _build() -> tuple[Engine, Mailbox, Settings]:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="spamfilter")
-    p.add_argument("command", choices=["train", "once", "run"])
+    p.add_argument("command", choices=["train", "once", "run", "web"])
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    if args.command == "web":
+        from .web import serve
+        return serve()
     eng, mb, cfg = _build()
     try:
         if args.command == "train":
