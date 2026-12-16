@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import imaplib
 import logging
 import os
 import sys
@@ -40,7 +41,7 @@ def _build() -> tuple[Engine, Mailbox, Settings]:
         threshold=float(env.get("THRESHOLD", "0.9")),
         dry_run=env.get("DRY_RUN", "1") != "0",
     )
-    mb = Mailbox(env.get("IMAP_HOST", "imap.ionos.de"), env["IMAP_USER"], env["IMAP_PASSWORD"])
+    mb = Mailbox(env.get("IMAP_HOST", "imap.ionos.de"), env["IMAP_USER"].strip(), env["IMAP_PASSWORD"].strip("\r\n"))
     eng = Engine(mb, Classifier(data / "model.json"), State.load(data / "state.json"), cfg,
                  data / "decisions.jsonl", _notifier())
     return eng, mb, cfg
@@ -54,7 +55,14 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "web":
         from .web import serve
         return serve()
-    eng, mb, cfg = _build()
+    try:
+        eng, mb, cfg = _build()
+    except (imaplib.IMAP4.error, OSError) as e:
+        if args.command == "run":
+            # Bremse: bei Login-Fehler nicht im Sekundentakt neu versuchen (Sperrgefahr beim Provider)
+            logging.error("Anmeldung/Verbindung fehlgeschlagen: %s. Warte 15 Minuten.", e)
+            time.sleep(900)
+        sys.exit(f"Anmeldung/Verbindung fehlgeschlagen: {e}")
     try:
         if args.command == "train":
             ham = [f for f in os.environ.get("HAM_FOLDERS", cfg.inbox).split(",") if f]
@@ -74,7 +82,8 @@ def main(argv: list[str] | None = None) -> None:
                     try:
                         mb.close()
                         eng.mb = mb = Mailbox(os.environ.get("IMAP_HOST", "imap.ionos.de"),
-                                              os.environ["IMAP_USER"], os.environ["IMAP_PASSWORD"])
+                                              os.environ["IMAP_USER"].strip(),
+                                              os.environ["IMAP_PASSWORD"].strip("\r\n"))
                     except Exception:
                         logging.exception("Neuverbindung fehlgeschlagen")
                 time.sleep(interval)
