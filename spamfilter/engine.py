@@ -1,0 +1,174 @@
+"""Ablauf: neue Mails prüfen, aussortieren, aus Korrekturen lernen."""
+from __future__ import annotations
+
+import email
+import hashlib
+import json
+import logging
+import time
+from dataclasses import dataclass, field
+from email import policy
+from pathlib import Path
+from typing import Callable, Protocol
+
+from .classifier import Classifier
+
+log = logging.getLogger("spamfilter")
+HAM_KEEP_SECONDS = 14 * 86400
+
+
+class MailboxLike(Protocol):
+    def uidvalidity(self, folder: str) -> int: ...
+    def list_uids(self, folder: str, min_uid: int = 1) -> list[int]: ...
+    def fetch(self, folder: str, uid: int) -> tuple[bytes, set[str]]: ...
+    def move(self, folder: str, uid: int, dest: str) -> None: ...
+
+
+@dataclass
+class Settings:
+    inbox: str = "INBOX"
+    spam_folder: str = "Spam"
+    threshold: float = 0.9
+    dry_run: bool = True
+
+
+@dataclass
+class State:
+    path: Path
+    data: dict = field(default_factory=lambda: {
+        "folders": {}, "moved": {}, "ham_pending": {}, "whitelist": []})
+
+    @classmethod
+    def load(cls, path: Path) -> "State":
+        s = cls(path)
+        if path.exists():
+            s.data.update(json.loads(path.read_text()))
+        return s
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data))
+        tmp.replace(self.path)
+
+
+def _headers(raw: bytes) -> tuple[str, str, str]:
+    msg = email.message_from_bytes(raw, policy=policy.default)
+    mid = str(msg.get("Message-ID", "")).strip()
+    frm, subj = str(msg.get("From", "")), str(msg.get("Subject", ""))
+    if not mid:
+        mid = "h:" + hashlib.sha1(f"{frm}|{subj}|{msg.get('Date','')}".encode()).hexdigest()
+    return mid, frm, subj
+
+
+def _addr(frm: str) -> str:
+    return frm[frm.rfind("<") + 1:].rstrip(">").strip().lower() if "<" in frm else frm.strip().lower()
+
+
+class Engine:
+    def __init__(self, mb: MailboxLike, clf: Classifier, state: State, cfg: Settings,
+                 decisions: Path, notify: Callable[[str, str], None] | None = None):
+        self.mb, self.clf, self.st, self.cfg = mb, clf, state, cfg
+        self.decisions, self.notify = decisions, notify
+
+    def _log_decision(self, **kw) -> None:
+        self.decisions.parent.mkdir(parents=True, exist_ok=True)
+        with self.decisions.open("a") as f:
+            f.write(json.dumps({"ts": int(time.time()), **kw}, ensure_ascii=False) + "\n")
+
+    def _new_uids(self, folder: str) -> list[int]:
+        """Neue UIDs seit dem letzten Lauf. Beim allerersten Lauf: nichts (Altbestand ignorieren)."""
+        validity = self.mb.uidvalidity(folder)
+        fs = self.st.data["folders"].get(folder)
+        uids = self.mb.list_uids(folder, 1 if not fs else fs["last_uid"] + 1)
+        if not fs or fs["validity"] != validity:
+            self.st.data["folders"][folder] = {"validity": validity, "last_uid": max(uids, default=0)}
+            return []
+        new = [u for u in uids if u > fs["last_uid"]]
+        if new:
+            fs["last_uid"] = max(new)
+        return new
+
+    def baseline(self) -> None:
+        """Aktuellen Stand als 'bereits gesehen' markieren."""
+        for folder in (self.cfg.inbox, self.cfg.spam_folder):
+            v = self.mb.uidvalidity(folder)
+            uids = self.mb.list_uids(folder, 1)
+            self.st.data["folders"][folder] = {"validity": v, "last_uid": max(uids, default=0)}
+        self.st.save()
+
+    def run_once(self) -> dict:
+        stats = {"spam_learned": 0, "ham_learned": 0, "moved": 0, "would_move": 0, "checked": 0}
+        now = time.time()
+        # 1. Vom Nutzer markierter Spam -> lernen (eigene Verschiebungen überspringen)
+        for uid in self._new_uids(self.cfg.spam_folder):
+            raw, _ = self.mb.fetch(self.cfg.spam_folder, uid)
+            mid, frm, subj = _headers(raw)
+            if mid in self.st.data["moved"]:
+                continue
+            self.clf.train(raw, "spam")
+            stats["spam_learned"] += 1
+            self._log_decision(action="learned_spam", mid=mid, frm=frm, subject=subj)
+        # 2. Neue Mails im Posteingang
+        for uid in self._new_uids(self.cfg.inbox):
+            raw, flags = self.mb.fetch(self.cfg.inbox, uid)
+            mid, frm, subj = _headers(raw)
+            stats["checked"] += 1
+            if mid in self.st.data["moved"]:  # Nutzer hat Mail zurückgeholt -> Fehler korrigieren
+                del self.st.data["moved"][mid]
+                self.clf.train(raw, "ham")
+                self.st.data["whitelist"].append(_addr(frm))
+                stats["ham_learned"] += 1
+                self._log_decision(action="rescued", mid=mid, frm=frm, subject=subj)
+                continue
+            if _addr(frm) in self.st.data["whitelist"]:
+                continue
+            score = self.clf.score(raw)
+            if self.clf.ready and score >= self.cfg.threshold:
+                if self.cfg.dry_run:
+                    stats["would_move"] += 1
+                    self._log_decision(action="would_move", mid=mid, frm=frm, subject=subj, score=round(score, 3))
+                else:
+                    self.mb.move(self.cfg.inbox, uid, self.cfg.spam_folder)
+                    self.st.data["moved"][mid] = now
+                    stats["moved"] += 1
+                    self._log_decision(action="moved", mid=mid, frm=frm, subject=subj, score=round(score, 3))
+                    if self.notify:
+                        self.notify("Spam aussortiert", f"{frm}\n{subj}")
+            else:
+                self.st.data["ham_pending"][str(uid)] = {"ts": now, "mid": mid}
+                self._log_decision(action="kept", mid=mid, frm=frm, subject=subj, score=round(score, 3), ready=self.clf.ready)
+        # 3. Gelesene Mails im Posteingang gelten als echte Post -> lernen
+        for uid_s, info in list(self.st.data["ham_pending"].items()):
+            if now - info["ts"] > HAM_KEEP_SECONDS:
+                del self.st.data["ham_pending"][uid_s]
+                continue
+            try:
+                raw, flags = self.mb.fetch(self.cfg.inbox, int(uid_s))
+            except Exception:
+                del self.st.data["ham_pending"][uid_s]  # verschoben/gelöscht
+                continue
+            if "\\Seen" in flags:
+                self.clf.train(raw, "ham")
+                stats["ham_learned"] += 1
+                del self.st.data["ham_pending"][uid_s]
+        # Alte 'moved'-Einträge nach 30 Tagen vergessen
+        self.st.data["moved"] = {k: v for k, v in self.st.data["moved"].items() if now - v < 30 * 86400}
+        self.clf.save()
+        self.st.save()
+        return stats
+
+    def bootstrap(self, ham_folders: list[str], limit: int = 500) -> dict:
+        """Startwissen: Spam-Ordner = Spam, Posteingang/Archiv = normale Post."""
+        out = {"spam": 0, "ham": 0}
+        for folder, label in [(self.cfg.spam_folder, "spam")] + [(f, "ham") for f in ham_folders]:
+            for uid in self.mb.list_uids(folder)[-limit:]:
+                try:
+                    raw, _ = self.mb.fetch(folder, uid)
+                except Exception:
+                    continue
+                self.clf.train(raw, label)
+                out[label] += 1
+        self.clf.save()
+        self.baseline()
+        return out
