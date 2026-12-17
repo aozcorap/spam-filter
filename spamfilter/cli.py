@@ -10,6 +10,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from . import backup
 from .classifier import Classifier
 from .engine import Engine, Settings, State
 from .mailbox import Mailbox
@@ -62,12 +63,21 @@ def _build() -> tuple[Engine, Mailbox, Settings]:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="spamfilter")
-    p.add_argument("command", choices=["train", "once", "run", "web", "sweep"])
+    p.add_argument("command", choices=["train", "once", "run", "web", "sweep", "backup", "restore"])
+    p.add_argument("name", nargs="?", default="", help="nur für restore: Name einer Sicherung (Standard: die neueste)")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     if args.command == "web":
         from .web import serve
         return serve()
+    if args.command in ("backup", "restore"):
+        from . import backup
+        data = Path(os.environ.get("DATA_DIR", "data"))
+        if args.command == "backup":
+            print(backup.snapshot(data, tag="manuell") or "Keine Sicherung angelegt.")
+        else:
+            print("Zurückgespielt:", backup.restore(data, args.name))
+        return
     try:
         eng, mb, cfg = _build()
     except (imaplib.IMAP4.error, OSError) as e:
@@ -92,6 +102,12 @@ def main(argv: list[str] | None = None) -> None:
                     stats = eng.run_once()
                     if any(stats.values()):
                         logging.info("%s", stats)
+                    try:
+                        b = backup.daily(Path(os.environ.get("DATA_DIR", "data")))
+                        if b:
+                            logging.info("Sicherung angelegt: %s", b.name)
+                    except Exception:
+                        logging.exception("Sicherung fehlgeschlagen")
                 except Exception:
                     logging.exception("Durchlauf fehlgeschlagen")
                     try:

@@ -485,3 +485,34 @@ class BilanzTest(unittest.TestCase):
         rows += [{"ts": t + 99999, "action": "would_move", "mid": "echt"}]
         b = bilanz(rows)
         self.assertEqual(b["gesamt"]["offen"], 1)
+
+
+class BackupTest(unittest.TestCase):
+    def setUp(self):
+        from spamfilter import backup
+        self.b = backup
+        self.d = Path(tempfile.mkdtemp())
+        c = Classifier(self.d / "model.json")
+        c.docs = {"spam": 3, "ham": 4}
+        c.save()
+        (self.d / "state.json").write_text('{"x": 1}')
+
+    def test_sicherung_und_rueckspielen(self):
+        snap = self.b.snapshot(self.d)
+        self.assertTrue((snap / "model.json").exists())
+        (self.d / "model.json").write_text('{"docs": {"spam": 0, "ham": 0}, "counts": {"spam": {}, "ham": {}}}')  # wie der alte Fehler
+        self.assertIsNone(self.b.snapshot(self.d))  # leeres Modell wird nicht gesichert
+        self.b.restore(self.d)
+        self.assertEqual(Classifier(self.d / "model.json").docs, {"spam": 3, "ham": 4})
+
+    def test_nur_eine_pro_tag_und_aufraeumen(self):
+        import time
+        self.assertIsNotNone(self.b.daily(self.d, now=time.time()))
+        self.assertIsNone(self.b.daily(self.d, now=time.time()))
+        for i in range(20):
+            self.b.snapshot(self.d, keep=5, now=time.time() + i + 1)
+        self.assertEqual(len(self.b.list_backups(self.d)), 5)
+
+    def test_restore_ohne_sicherung(self):
+        with self.assertRaises(SystemExit):
+            self.b.restore(self.d)
