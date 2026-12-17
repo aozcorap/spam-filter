@@ -97,7 +97,15 @@ class Engine:
             self.st.data["folders"][folder] = {"validity": v, "last_uid": max(uids, default=0)}
         self.st.save()
 
+    def _reload(self) -> None:
+        """Modell und Stand von der Platte holen: `train` läuft in einem anderen Prozess."""
+        if self.clf.path and self.clf.path.exists():
+            self.clf = Classifier(self.clf.path)
+        if self.st.path.exists():
+            self.st = State.load(self.st.path)
+
     def run_once(self) -> dict:
+        self._reload()
         stats = {"spam_learned": 0, "ham_learned": 0, "moved": 0, "would_move": 0, "checked": 0}
         now = time.time()
         # 1. Vom Nutzer markierter Spam -> lernen (eigene Verschiebungen überspringen)
