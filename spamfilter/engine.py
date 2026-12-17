@@ -5,7 +5,9 @@ import email
 import hashlib
 import json
 import logging
+import os
 import time
+from email.utils import parsedate_to_datetime
 from dataclasses import dataclass, field
 from email import policy
 from pathlib import Path
@@ -22,6 +24,7 @@ class MailboxLike(Protocol):
     def list_uids(self, folder: str, min_uid: int = 1) -> list[int]: ...
     def fetch(self, folder: str, uid: int) -> tuple[bytes, set[str]]: ...
     def move(self, folder: str, uid: int, dest: str) -> None: ...
+    def find_by_mid(self, folder: str, mid: str) -> int | None: ...
 
 
 @dataclass
@@ -59,6 +62,19 @@ def _headers(raw: bytes) -> tuple[str, str, str]:
     if not mid:
         mid = "h:" + hashlib.sha1(f"{frm}|{subj}|{msg.get('Date','')}".encode()).hexdigest()
     return mid, frm, subj
+
+
+VIEW_INBOX, VIEW_SPAM, VIEW_FETCH_PER_CYCLE = 150, 60, 80
+
+
+def _meta(raw: bytes, flags: set[str]) -> dict:
+    msg = email.message_from_bytes(raw, policy=policy.default)
+    mid, frm, subj = _headers(raw)
+    try:
+        ts = int(parsedate_to_datetime(str(msg.get("Date", ""))).timestamp())
+    except Exception:
+        ts = 0
+    return {"mid": mid, "from": frm, "subject": subj, "ts": ts, "seen": "\\Seen" in flags}
 
 
 def _addr(frm: str) -> str:
@@ -106,6 +122,7 @@ class Engine:
 
     def run_once(self) -> dict:
         self._reload()
+        self.process_feedback()
         stats = {"spam_learned": 0, "ham_learned": 0, "moved": 0, "would_move": 0, "checked": 0}
         now = time.time()
         # 1. Vom Nutzer markierter Spam -> lernen (eigene Verschiebungen überspringen)
@@ -160,11 +177,80 @@ class Engine:
                 self.clf.train(raw, "ham")
                 stats["ham_learned"] += 1
                 del self.st.data["ham_pending"][uid_s]
+        self.update_view()
         # Alte 'moved'-Einträge nach 30 Tagen vergessen
         self.st.data["moved"] = {k: v for k, v in self.st.data["moved"].items() if now - v < 30 * 86400}
         self.clf.save()
         self.st.save()
         return stats
+
+    def process_feedback(self) -> None:
+        """Rückmeldungen aus der Web-Oberfläche ('kein Spam') lernen."""
+        fb = self.decisions.parent / "feedback.jsonl"
+        pending = self.st.data.setdefault("pending_ham", [])
+        if fb.exists():
+            tmp = fb.with_suffix(".processing")
+            os.replace(fb, tmp)
+            for line in tmp.read_text().splitlines():
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if r.get("label") == "ham" and r.get("mid"):
+                    pending.append({"mid": r["mid"], "frm": r.get("frm", ""), "ts": time.time()})
+            tmp.unlink()
+        keep = []
+        for item in pending:
+            addr = _addr(item["frm"])
+            if addr and addr not in self.st.data["whitelist"]:
+                self.st.data["whitelist"].append(addr)
+            self.st.data["moved"].pop(item["mid"], None)
+            uid = None
+            try:
+                uid = self.mb.find_by_mid(self.cfg.inbox, item["mid"])
+            except Exception:
+                pass
+            if uid is not None:
+                raw, _ = self.mb.fetch(self.cfg.inbox, uid)
+                self.clf.train(raw, "ham")
+                self._log_decision(action="learned_ham", mid=item["mid"], frm=item["frm"], subject="")
+            elif time.time() - item["ts"] < 3600:
+                keep.append(item)  # Mail ist evtl. noch unterwegs, später nochmal versuchen
+        self.st.data["pending_ham"] = keep
+
+    def update_view(self) -> None:
+        """Schreibt eine Kopie der letzten Mails (Posteingang + Spam-Ordner) für die Web-Oberfläche."""
+        cache = self.st.data.setdefault("view_cache", {})
+        fresh: dict[str, dict] = {}
+        fetched = 0
+        out = {}
+        for name, folder, limit in (("inbox", self.cfg.inbox, VIEW_INBOX), ("spam", self.cfg.spam_folder, VIEW_SPAM)):
+            validity = self.mb.uidvalidity(folder)
+            rows = []
+            for uid in self.mb.list_uids(folder)[-limit:][::-1]:
+                key = f"{validity}:{folder}:{uid}"
+                meta = cache.get(key)
+                if meta is None:
+                    if fetched >= VIEW_FETCH_PER_CYCLE:
+                        continue
+                    try:
+                        raw, flags = self.mb.fetch(folder, uid)
+                    except Exception:
+                        continue
+                    fetched += 1
+                    meta = _meta(raw, flags)
+                    meta["score"] = round(self.clf.score(raw), 3) if name == "inbox" and self.clf.ready else 0.0
+                fresh[key] = meta
+                rows.append(meta)
+            rows.sort(key=lambda m: m["ts"], reverse=True)
+            out[name] = rows
+        self.st.data["view_cache"] = fresh
+        out.update(ts=int(time.time()), ready=self.clf.ready, threshold=self.cfg.threshold,
+                   whitelist=list(self.st.data["whitelist"]))
+        path = self.decisions.parent / "view.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(out, ensure_ascii=False))
+        os.replace(tmp, path)
 
     def sweep(self, limit: int = 300) -> dict:
         """Einmalige Prüfung der Mails, die schon im Posteingang liegen.

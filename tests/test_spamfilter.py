@@ -134,8 +134,12 @@ class WebTests(unittest.TestCase):
         from http.server import ThreadingHTTPServer
         from spamfilter.web import make_handler
         self.d = Path(tempfile.mkdtemp())
-        (self.d / "decisions.jsonl").write_text(
-            json.dumps({"ts": int(time.time()), "action": "moved", "mid": "<a@b>", "frm": "x@y.top", "subject": "<script>Gewinn"}) + "\n")
+        now = int(time.time())
+        mails = lambda *xs: [{"mid": m, "from": f, "subject": s, "ts": now, "seen": False, "score": sc} for m, f, s, sc in xs]
+        view = {"ts": now, "ready": True, "threshold": 0.9, "whitelist": [],
+                "inbox": mails(("<a@b>", "x@y.top", "<script>Gewinn", 0.99), ("<c@d>", "chef@firma.de", "Projekt", 0.1)),
+                "spam": mails(("<e@f>", "s@s.top", "Kredit", 0.0))}
+        (self.d / "view.json").write_text(json.dumps(view))
         self.calls = []
         outer = self
 
@@ -148,6 +152,8 @@ class WebTests(unittest.TestCase):
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), h)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.srv.server_port}"
+        code, _, h = self._req("/login", b"t=geheimgeheimgeheim")
+        self.ck = h["Set-Cookie"].split(";")[0]
 
     def tearDown(self):
         self.srv.shutdown()
@@ -168,23 +174,77 @@ class WebTests(unittest.TestCase):
         code, body, _ = self._req("/")
         self.assertIn("Anmelden", body)
         self.assertNotIn("Gewinn", body)
-        code, _, _ = self._req("/rescue", b"mid=%3Ca%40b%3E")
+        code, _, _ = self._req("/act", b"op=spam&mid=%3Ca%40b%3E")
         self.assertEqual(code, 401)
         self.assertEqual(self.calls, [])
-
-    def test_login_list_escape_and_rescue(self):
         code, _, h = self._req("/login", b"t=falsch")
         self.assertNotIn("Set-Cookie", h)
-        code, _, h = self._req("/login", b"t=geheimgeheimgeheim")
-        self.assertEqual(code, 303)
-        ck = h["Set-Cookie"].split(";")[0]
-        self.assertNotIn("geheimgeheimgeheim", ck)
-        code, body, _ = self._req("/", cookie=ck)
+
+    def test_inbox_shows_suspects_and_rest_escaped(self):
+        code, body, _ = self._req("/", cookie=self.ck)
+        self.assertIn("Spam-Verdacht (1)", body)
         self.assertIn("&lt;script&gt;Gewinn", body)
         self.assertNotIn("<script>Gewinn", body)
-        code, _, _ = self._req("/rescue", b"mid=%3Ca%40b%3E", cookie=ck)
+        self.assertIn("Projekt", body)
+        self.assertIn("Alle 1 in den Spam-Ordner verschieben", body)
+
+    def test_mark_spam_moves_mail(self):
+        code, _, _ = self._req("/act", b"op=spam&mid=%3Cc%40d%3E", cookie=self.ck)
         self.assertEqual(code, 303)
+        self.assertEqual(self.calls, [("INBOX", 7, "Spam")])
+        _, body, _ = self._req("/", cookie=self.ck)
+        self.assertNotIn("Projekt", body)
+
+    def test_bulk_moves_only_suspects(self):
+        self._req("/act", b"op=bulk&mid=", cookie=self.ck)
+        self.assertEqual(self.calls, [("INBOX", 7, "Spam")])
+        _, body, _ = self._req("/", cookie=self.ck)
+        self.assertNotIn("Spam-Verdacht", body)
+        self.assertIn("Projekt", body)
+
+    def test_not_spam_writes_feedback_and_hides_suspect(self):
+        self._req("/act", b"op=ham&mid=%3Ca%40b%3E", cookie=self.ck)
+        self.assertEqual(self.calls, [])
+        self.assertIn('"label": "ham"', (self.d / "feedback.jsonl").read_text())
+        _, body, _ = self._req("/", cookie=self.ck)
+        self.assertNotIn("Spam-Verdacht (", body)
+
+    def test_back_from_spam_folder(self):
+        _, body, _ = self._req("/spam", cookie=self.ck)
+        self.assertIn("Kredit", body)
+        code, _, _ = self._req("/act", b"op=back&mid=%3Ce%40f%3E", cookie=self.ck)
         self.assertEqual(self.calls, [("Spam", 7, "INBOX")])
+        self.assertIn("s@s.top", (self.d / "feedback.jsonl").read_text())
+
+
+class ViewAndFeedbackTests(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.mb = FakeMailbox()
+        self.mb.find_by_mid = lambda folder, mid: next(
+            (u for u, r in self.mb.f[folder].items() if f"<{mid.strip('<>')}>".encode() in r), None)
+        for m in SPAM: self.mb.add("Spam", m)
+        for m in HAM: self.mb.add("INBOX", m)
+
+    def test_view_and_ham_feedback(self):
+        import json
+        eng = Engine(self.mb, Classifier(self.d / "m.json"), State.load(self.d / "s.json"),
+                     Settings(dry_run=False), self.d / "d.jsonl")
+        eng.bootstrap(["INBOX"])
+        self.mb.add("INBOX", mail("x@neu.top", "Kredit Gewinn sofort", "Gratis Kredit klicken Casino günstig", "v1"))
+        eng.run_once()  # verschiebt v1 in den Spam-Ordner, baut die Ansicht schrittweise auf
+        eng.run_once()
+        view = json.loads((self.d / "view.json").read_text())
+        self.assertTrue(view["ready"])
+        self.assertEqual(len(view["inbox"]), 40)
+        self.assertEqual(len(view["spam"]), 41)
+        # Nutzer: 'Kein Spam' für Absender -> Whitelist + Lernen
+        (self.d / "feedback.jsonl").write_text(json.dumps({"mid": "<h1>", "frm": "kollege1@firma.de", "label": "ham"}) + "\n")
+        before = eng.clf.docs["ham"]
+        eng.run_once()
+        self.assertIn("kollege1@firma.de", eng.st.data["whitelist"])
+        self.assertEqual(eng.clf.docs["ham"], before + 1)
+        self.assertFalse((self.d / "feedback.jsonl").exists())
 
 
 class SweepTests(unittest.TestCase):
