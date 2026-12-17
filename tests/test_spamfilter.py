@@ -210,6 +210,21 @@ class WebTests(unittest.TestCase):
         _, body, _ = self._req("/", cookie=self.ck)
         self.assertLess(body.index("Projekt"), body.index("Gewinn"))
 
+    def test_push_subscribe_requires_login_and_validates(self):
+        import json as j
+        sub = j.dumps({"endpoint": "https://push.example.test/x", "keys": {"p256dh": "a", "auth": "b"}}).encode()
+        self.assertEqual(self._req("/push/subscribe", sub)[0], 401)
+        self.assertEqual(self._req("/push/subscribe", b"kaputt", cookie=self.ck)[0], 400)
+        self.assertEqual(self._req("/push/subscribe", sub, cookie=self.ck)[0], 200)
+        self.assertIn("push.example.test", (self.d / "push_subs.json").read_text())
+        self.assertEqual(self._req("/push/key")[0] in (200, 503), True)  # ohne Anmeldung: Login-Seite statt Schlüssel
+        _, body, _ = self._req("/push/key")
+        self.assertIn("Anmelden", body)
+
+    def test_inbox_has_push_box(self):
+        _, body, _ = self._req("/", cookie=self.ck)
+        self.assertIn("id=pushbox", body)
+
     def test_app_files_are_public(self):
         code, body, h = self._req("/manifest.webmanifest")
         self.assertEqual(code, 200)
@@ -304,3 +319,79 @@ class SweepTests(unittest.TestCase):
         self.assertEqual(len(self.mb.f["INBOX"]), 40)
 
 
+
+
+import importlib.util
+HAVE_PUSH = importlib.util.find_spec("pywebpush") is not None
+
+
+class PushLogicTests(unittest.TestCase):
+    def _eng(self, push):
+        d = Path(tempfile.mkdtemp())
+        return Engine(FakeMailbox(), Classifier(d / "m.json"), State.load(d / "s.json"),
+                      Settings(dry_run=False), d / "d.jsonl", None, push)
+
+    def _view(self, n_sus):
+        m = lambda i, sc: {"mid": f"<{i}>", "from": f"a{i}@x.top", "subject": "s", "ts": 1, "score": sc}
+        return {"ready": True, "threshold": 0.9, "whitelist": [],
+                "inbox": [m(i, 0.99) for i in range(n_sus)] + [m(99, 0.1)]}
+
+    def test_push_only_when_more_suspects_or_moved(self):
+        sent = []
+        eng = self._eng(lambda t, b, n: sent.append((b, n)))
+        eng._maybe_push(self._view(8), 0)
+        self.assertEqual(sent, [("8 Spam-Verdacht im Posteingang", 8)])
+        eng._maybe_push(self._view(8), 0)  # unverändert: keine neue Nachricht
+        self.assertEqual(len(sent), 1)
+        eng._maybe_push(self._view(5), 0)  # weniger: keine Nachricht
+        self.assertEqual(len(sent), 1)
+        eng._maybe_push(self._view(7), 2)  # mehr + aussortiert
+        self.assertEqual(sent[-1], ("2 Mails als Spam aussortiert, 7 Spam-Verdacht im Posteingang", 7))
+
+    def test_push_error_does_not_break_cycle(self):
+        def boom(*a): raise RuntimeError("x")
+        self._eng(boom)._maybe_push(self._view(3), 1)
+
+
+@unittest.skipUnless(HAVE_PUSH, "pywebpush nicht installiert")
+class PushTransportTests(unittest.TestCase):
+    def setUp(self):
+        import base64, os
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        self.d = Path(tempfile.mkdtemp())
+        k = ec.generate_private_key(ec.SECP256R1())
+        raw = k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+        self.sub = {"endpoint": "https://push.example.test/abc", "keys": {"p256dh": b64(raw), "auth": b64(os.urandom(16))}}
+
+    def test_keys_and_subscription_storage(self):
+        from spamfilter import push
+        key = push.ensure_keys(self.d)
+        self.assertEqual(len(key), 87)
+        self.assertEqual(push.ensure_keys(self.d), key)  # stabil
+        self.assertFalse(push.add_sub(self.d, {"endpoint": "http://evil", "keys": {}}))
+        self.assertTrue(push.add_sub(self.d, self.sub))
+        self.assertTrue(push.add_sub(self.d, self.sub))
+        self.assertEqual(len(push.load_subs(self.d)), 1)
+
+    def test_send_encrypts_and_drops_dead_devices(self):
+        from unittest import mock
+        import requests
+        from spamfilter import push
+        push.add_sub(self.d, self.sub)
+        calls = []
+
+        def fake_post(url, data=None, headers=None, **kw):
+            calls.append((url, headers))
+            r = requests.models.Response(); r.status_code = 201; return r
+        with mock.patch("requests.post", fake_post):
+            self.assertEqual(push.send_all(self.d, "T", "B", 3, "https://spam.example.test"), 1)
+        self.assertEqual(calls[0][0], self.sub["endpoint"])
+        self.assertTrue(calls[0][1]["authorization"].lower().startswith("vapid"))
+
+        def gone(url, data=None, headers=None, **kw):
+            r = requests.models.Response(); r.status_code = 410; r.reason = "Gone"; r.url = url; return r
+        with mock.patch("requests.post", gone):
+            self.assertEqual(push.send_all(self.d, "T", "B", 3, "https://spam.example.test"), 0)
+        self.assertEqual(push.load_subs(self.d), [])

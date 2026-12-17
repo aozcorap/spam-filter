@@ -8,7 +8,7 @@ services:
     volumes:
       - ./data:/data
     # Geteilter Server: Ressourcen begrenzen, damit andere Apps nicht leiden.
-    mem_limit: 192m
+    mem_limit: 224m
     cpus: 0.25
 
   web:
@@ -22,7 +22,7 @@ services:
     # Nur lokal erreichbar, von außen nur über nginx (HTTPS + Zugangscode).
     ports:
       - "127.0.0.1:3200:8080"
-    mem_limit: 96m
+    mem_limit: 160m
     cpus: 0.15
     depends_on: [spamfilter]
 

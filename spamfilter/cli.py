@@ -29,6 +29,19 @@ def _notifier():
     return send
 
 
+def _pusher(data: Path):
+    try:
+        import pywebpush  # noqa: F401
+    except ImportError:
+        return None
+    contact = os.environ.get("PUSH_CONTACT", "https://localhost")
+
+    def send(title: str, body: str, badge: int) -> None:
+        from .push import send_all
+        send_all(data, title, body, badge, contact)
+    return send
+
+
 def _build() -> tuple[Engine, Mailbox, Settings]:
     env = os.environ
     for key in ("IMAP_USER", "IMAP_PASSWORD"):
@@ -43,7 +56,7 @@ def _build() -> tuple[Engine, Mailbox, Settings]:
     )
     mb = Mailbox(env.get("IMAP_HOST", "imap.ionos.de"), env["IMAP_USER"].strip(), env["IMAP_PASSWORD"].strip("\r\n"))
     eng = Engine(mb, Classifier(data / "model.json"), State.load(data / "state.json"), cfg,
-                 data / "decisions.jsonl", _notifier())
+                 data / "decisions.jsonl", _notifier(), _pusher(data))
     return eng, mb, cfg
 
 
