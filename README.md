@@ -1,24 +1,91 @@
 # spam-filter
 
-Eigener, lernender Spam-Filter für ein IMAP-Postfach (IONOS). Nur Python-Standardbibliothek.
+Eigener, lernender Spam-Filter für ein IMAP-Postfach (IONOS). Läuft rund um die Uhr auf dem gemeinsamen
+Hetzner-Server, hat eine Web-App (Handy und Mac) und meldet Spam-Verdacht per Benachrichtigung.
+Python-Standardbibliothek, dazu nur `pywebpush` und `tzdata`. Keine KI, kein Mail-Inhalt verlässt den Server.
 
-- `python -m spamfilter train` einmalig: lernt aus Spam-Ordner (Spam) und Posteingang (normale Post)
-- `python -m spamfilter once` ein Durchlauf
-- `python -m spamfilter run` Dauerbetrieb (alle `POLL_SECONDS`)
+## So funktioniert es
 
-Einstellungen über Umgebungsvariablen: `IMAP_USER`, `IMAP_PASSWORD` (Pflicht), `IMAP_HOST` (imap.ionos.de),
-`SPAM_FOLDER` (Spam), `INBOX_FOLDER`, `HAM_FOLDERS`, `THRESHOLD` (0.9), `DRY_RUN` (1 = nur anzeigen, 0 = verschieben),
-`NTFY_URL` (Push), `DATA_DIR` (data), `POLL_SECONDS` (60).
+1. Der Filter holt alle 60 Sekunden neue Mails per IMAP (`imap.ionos.de:993`).
+2. Er bewertet jede Mail mit einem lernenden Verfahren (Naive Bayes). Gezählt werden Wörter, Absender-Domain,
+   Betreffwörter, Link-Domains und ein paar Kopfzeilen.
+3. Ab 90 % Spam-Wahrscheinlichkeit (`THRESHOLD`) gilt eine Mail als Spam-Verdacht.
+4. Er lernt aus deinen Entscheidungen, ohne Regeln von Hand:
+   - Mail in den Spam-Ordner gezogen (Outlook, iPhone, Web-App): wird als Spam gelernt.
+   - Mail aus dem Spam-Ordner zurückgeholt: wird als normal gelernt, Absender kommt auf die Whitelist.
+   - Gelesene Mails im Posteingang: werden als normal gelernt.
+   - "Ist Spam" / "Kein Spam" in der Web-App: wirkt genauso.
+5. Automatisch handeln darf der Filter erst, wenn er mindestens 30 Spam- und 30 normale Mails gelernt hat.
+
+Der Filter **löscht nie etwas**. Er markiert oder verschiebt nur. "Löschen" in der Web-App verschiebt in den Papierkorb.
+
+## Betriebsart
+- `DRY_RUN=1` (Standard im Workflow mit `live` aus): **nur markieren.** Nichts wird verschoben. Verdachtsmails siehst du
+  in der Web-App (Zahl am App-Symbol, Benachrichtigung). Entscheiden tust du per Knopf. **So läuft es aktuell.**
+- `DRY_RUN=0` (Workflow `deploy` mit `live` an): neuer Spam wird automatisch in den Spam-Ordner verschoben.
+
+## Web-App
+Adresse: `https://spam.204-168-249-66.sslip.io`, Anmeldung mit `WEB_TOKEN` (mind. 16 Zeichen, Cookie 30 Tage).
+
+- **Posteingang:** Chips *Ungelesen* (Standard, blau), *Spam-Verdacht* (rot, pulsiert solange es Verdacht gibt), *Alle*.
+  Neueste zuerst, deutsche Zeit. Knöpfe: Ist Spam, Kein Spam, Löschen, bei Verdacht auch "Alle verschieben".
+- **Spam-Ordner:** Inhalt des Spam-Ordners, "Doch kein Spam" holt Fehlgriffe zurück.
+- **Verlauf:** was der Filter entschieden hat.
+- **Als App:** iPhone: Safari, Teilen, "Zum Home-Bildschirm" (Icon: Türsteher mit Brief). Mac: Chrome, "Seite als App installieren",
+  oder Safari, "Zum Dock hinzufügen".
+- **Benachrichtigungen:** Web-Push (VAPID) plus Zahl am App-Symbol. iPhone ab iOS 16.4, nur wenn die App auf dem
+  Home-Bildschirm liegt. Pro Durchlauf höchstens eine Sammelmeldung. Schalter und "Test senden" ganz oben im Posteingang.
+
+## Betrieb auf dem Server
+Alles läuft per GitHub Actions (`.github/workflows/deploy.yml`), nichts wird von Hand auf dem Server gemacht.
+Jeder Push auf `main` (außer reine README- oder Test-Änderungen) deployt automatisch. Von Hand: Actions, "Deploy", "Run workflow".
+
+| Aktion | Wirkung |
+|---|---|
+| `deploy` | Code übertragen, Container neu bauen und starten. Mit `live` an: automatisch verschieben, sonst nur markieren. |
+| `train` | Einmal lernen aus Spam-Ordner und Posteingang. Stoppt vorher den Filter. |
+| `sweep` | Einmal alle vorhandenen Posteingangs-Mails prüfen (trocken, mit `live` wirklich verschieben). |
+| `nginx` | Web-Adresse einrichten (nginx-Block plus Zertifikat). Nur einmal nötig. |
+
+Nur `deploy` setzt die Betriebsart neu. Alle anderen Aktionen behalten sie bei.
+
+**Secrets** (GitHub, Einstellungen, Secrets): `HETZNER_SSH_KEY`, `IMAP_USER`, `IMAP_PASSWORD`, `WEB_TOKEN`.
+Optional: `NTFY_URL`, `CERTBOT_EMAIL`. Optionale Variablen: `SPAM_FOLDER` (Standard `Spam`), `HAM_FOLDERS`.
+Passwörter stehen nur dort, nie im Code und nie im Log (der Workflow zeigt nur Längen).
+
+**Server:** `/opt/spam-filter` auf dem gemeinsamen Hetzner-Server. Drei Container (Compose):
+`spamfilter` (Dauerbetrieb, 224 MB), `web` (nur `127.0.0.1:3200`, 160 MB, von außen nur über nginx mit HTTPS), `train` (nur auf Abruf, 512 MB).
+Daten in `/opt/spam-filter/data`:
+
+| Datei | Inhalt |
+|---|---|
+| `model.json` | Gelerntes (Wortzähler), etwa 1 MB |
+| `state.json` | Merkzettel, welche Mails schon gesehen sind |
+| `view.json` | Schnappschuss für die Web-App (150 Posteingang, 60 Spam) |
+| `decisions.jsonl` | Verlauf, nur die letzten 5.000 Einträge |
+| `feedback.jsonl` | Knopfdrücke aus der Web-App, bis der Filter sie verarbeitet hat |
+| `push_subs.json`, `vapid_*` | Geräte für Benachrichtigungen und deren Schlüssel |
+
+**Wachstum:** Es werden keine Mails gespeichert, nur Zähler. Das Wörterbuch ist auf 60.000 Wörter begrenzt (die seltensten
+fliegen raus), der Verlauf auf 5.000 Einträge. Der Speicherbedarf bleibt dadurch klein.
+
+**Schutz vor Aussperrung:** Schlägt die Anmeldung bei IONOS fehl, wartet der Filter 15 Minuten, bevor er es wieder versucht.
+
+## Befehle und Einstellungen
+- `python -m spamfilter train` einmalig lernen
+- `python -m spamfilter once` ein Durchlauf, `run` Dauerbetrieb
+- `python -m spamfilter web` Web-App (Port 8080)
+- `python -m spamfilter sweep` vorhandene Posteingangs-Mails prüfen
+
+Umgebungsvariablen: `IMAP_USER`, `IMAP_PASSWORD` (Pflicht), `IMAP_HOST` (imap.ionos.de), `SPAM_FOLDER` (Spam),
+`INBOX_FOLDER`, `HAM_FOLDERS`, `THRESHOLD` (0.9), `DRY_RUN` (1), `POLL_SECONDS` (60), `DATA_DIR` (data),
+`WEB_TOKEN`, `TZ_NAME` (Europe/Berlin), `PUSH_CONTACT`, `NTFY_URL` (optional).
 
 Tests: `python -m unittest discover -s tests -t .`
 
-Standard ist der Trockenlauf: `data/decisions.jsonl` zeigt, was verschoben würde.
-
-## Web-Oberfläche
-`python -m spamfilter web` (Port 8080, Zugangscode `WEB_TOKEN`, mind. 16 Zeichen). Zeigt Aussortiertes und holt Fehlgriffe mit "Doch kein Spam" zurück.
-Erreichbar unter `https://spam.204-168-249-66.sslip.io`, nachdem der Workflow einmal mit Aktion `nginx` gelaufen ist.
-Zusätzliches Secret dafür: `WEB_TOKEN`.
-
-## Betriebsart
-- `DRY_RUN=1` (Standard im Workflow mit `live` aus): **nur markieren.** Der Filter verschiebt nichts, meldet Spam-Verdacht in der Web-Oberfläche (Zahl am App-Symbol, Benachrichtigung). Entscheiden tust du per Knopf.
-- `DRY_RUN=0` (Workflow `deploy` mit `live` an): neuer Spam wird automatisch in den Spam-Ordner verschoben.
+## Bekannte Grenzen
+- Der Spam-Ordner heißt auf dem Server `Spam`, Outlook zeigt ihn als "Junk E-Mail".
+- Gelernt wird aus dem, was du tust. Lag früher Spam im Posteingang, steckt er teils in den "normalen" Beispielen.
+- Es werden nur die ersten 250 KB einer Mail gelesen.
+- Zustellung der Benachrichtigungen hängt an iOS/Browser. Sie ist von uns nicht über Monate erprobt.
+- Spammer ändern ihre Tricks. Alte Beispiele zählen aktuell genauso viel wie neue.
