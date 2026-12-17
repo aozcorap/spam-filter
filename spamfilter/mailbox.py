@@ -19,10 +19,14 @@ class Mailbox:
         except Exception:
             pass
 
+    _current: str | None = None
+
     def _select(self, folder: str) -> int:
+        self._current = None
         typ, data = self.conn.select(f'"{folder}"')
         if typ != "OK":
             raise RuntimeError(f"Ordner nicht gefunden: {folder}")
+        self._current = folder
         typ, resp = self.conn.response("UIDVALIDITY")
         return int(resp[0]) if resp and resp[0] else 0
 
@@ -35,9 +39,13 @@ class Mailbox:
         uids = [int(x) for x in data[0].split()] if data and data[0] else []
         return [u for u in uids if u >= min_uid]
 
+    MAX_BYTES = 250_000
+
     def fetch(self, folder: str, uid: int) -> tuple[bytes, set[str]]:
-        self._select(folder)
-        typ, data = self.conn.uid("FETCH", str(uid), "(FLAGS BODY.PEEK[])")
+        """Liest Flags und die ersten MAX_BYTES der Mail (ohne sie als gelesen zu markieren)."""
+        if self._current != folder:
+            self._select(folder)
+        typ, data = self.conn.uid("FETCH", str(uid), f"(FLAGS BODY.PEEK[]<0.{self.MAX_BYTES}>)")
         if typ != "OK" or not data or not isinstance(data[0], tuple):
             raise RuntimeError(f"Mail {uid} nicht lesbar")
         meta = data[0][0].decode(errors="replace")

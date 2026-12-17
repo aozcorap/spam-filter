@@ -55,6 +55,14 @@ class MailboxTests(unittest.TestCase):
         self.assertIn(("COPY", "5", '"Spam"'), mb.conn.log)
         self.assertIn(("expunge",), mb.conn.log)
 
+    def test_fetch_is_partial_and_reuses_selected_folder(self):
+        mb = mailbox()
+        mb.fetch("INBOX", 5)
+        mb.fetch("INBOX", 9)
+        fetches = [e for e in mb.conn.log if e[0] == "FETCH"]
+        self.assertIn("<0.250000>", fetches[0][2])
+        self.assertEqual(len([e for e in mb.conn.log if e == ("select", '"INBOX"')]), 1)
+
     def test_find_by_mid(self):
         self.assertEqual(mailbox().find_by_mid("Spam", "<1@x>"), 9)
         self.assertIsNone(mailbox().find_by_mid("Spam", '<a"b>'))
