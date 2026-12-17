@@ -94,6 +94,20 @@ class Engine:
         self.decisions.parent.mkdir(parents=True, exist_ok=True)
         with self.decisions.open("a") as f:
             f.write(json.dumps({"ts": int(time.time()), **kw}, ensure_ascii=False) + "\n")
+        self._trim_decisions()
+
+    def _trim_decisions(self, keep: int = 5000) -> None:
+        """Hält den Verlauf klein: nur die letzten `keep` Einträge bleiben."""
+        try:
+            if self.decisions.stat().st_size < keep * 400:  # grobe Vorprüfung, spart das Lesen
+                return
+            lines = self.decisions.read_text().splitlines()
+            if len(lines) > keep:
+                tmp = self.decisions.with_suffix(".tmp")
+                tmp.write_text("\n".join(lines[-keep:]) + "\n")
+                tmp.replace(self.decisions)
+        except OSError:
+            pass
 
     def _new_uids(self, folder: str) -> list[int]:
         """Neue UIDs seit dem letzten Lauf. Beim allerersten Lauf: nichts (Altbestand ignorieren)."""

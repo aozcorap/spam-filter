@@ -417,3 +417,28 @@ class PushTransportTests(unittest.TestCase):
         with mock.patch("requests.post", gone):
             self.assertEqual(push.send_all(self.d, "T", "B", 3, "https://spam.example.test"), 0)
         self.assertEqual(push.load_subs(self.d), [])
+
+
+class AufraeumenTest(unittest.TestCase):
+    def test_prune_behaelt_haeufige_woerter(self):
+        c = Classifier()
+        c.counts["spam"].update({"haeufig": 9, **{f"selten{i}": 1 for i in range(50)}})
+        c.counts["ham"].update({"normal": 7})
+        removed = c.prune(limit=5)
+        self.assertEqual(removed, 47)
+        self.assertIn("haeufig", c.counts["spam"])
+        self.assertIn("normal", c.counts["ham"])
+        self.assertEqual(c.prune(limit=5), 0)
+
+    def test_verlauf_wird_gekappt(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "decisions.jsonl"
+            e = Engine.__new__(Engine)
+            e.decisions = path
+            path.write_text("".join('{"n": %d, "pad": "%s"}\n' % (i, "x" * 380) for i in range(120)))
+            e._trim_decisions(keep=100)
+            lines = path.read_text().splitlines()
+            self.assertEqual(len(lines), 100)
+            self.assertIn('"n": 119', lines[-1])
