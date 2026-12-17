@@ -35,7 +35,7 @@ nav{display:flex;background:#1c2733}nav a{flex:1;text-align:center;padding:10px 
 nav a.on{color:#fff;border-color:#4aa3df}
 main{padding:12px;max-width:640px;margin:auto}
 .chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 4px;border-radius:20px;background:#dde6ef;color:#222;text-decoration:none;font-size:13px}
-.chips a.on{background:#2471a3;color:#fff}.chips a.c-sus.on{background:#c0392b}.chips a.c-all.on{background:#1c2733}
+.chips a.on{background:#2471a3;color:#fff}.chips a.c-sus.on{background:#c0392b}.chips a.alert{background:#c0392b;color:#fff;font-weight:700;animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{0%,100%{box-shadow:0 0 0 0 #c0392b99}50%{box-shadow:0 0 0 8px #c0392b00;background:#e74c3c}}@media (prefers-reduced-motion:reduce){.chips a.alert{animation:none}}.chips a.c-all.on{background:#1c2733}
 .stat{font-size:13px;color:#555;margin:2px 0 8px}
 .card{background:#fff;border-radius:10px;padding:12px;margin:8px 0;box-shadow:0 1px 3px #0002}
 .card.sus{border-left:5px solid #c0392b;background:#fdf1ef}.card.unr{border-left:5px solid #2471a3;background:#eaf3fb}
@@ -227,7 +227,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             body.append("<div class=card id=pushbox style='display:none'></div>")
             on = lambda k: "on" if flt == k else ""
             body.append(f"<div class=chips><a href='/' class='{on('')}'>Ungelesen ({len(unread)})</a>"
-                        f"<a href='/?f=sus' class='c-sus {on('sus')}'>Spam-Verdacht ({len(sus)})</a>"
+                        f"<a href='/?f=sus' class='c-sus {on('sus')}{" alert" if sus else ""}'>Spam-Verdacht ({len(sus)})</a>"
                         f"<a href='/?f=all' class='c-all {on('all')}'>Alle ({len(mails)})</a></div>")
             if flt == "sus" and sus:
                 body.append("<div class=card>" + self._btn("bulk", "", f"Alle {len(sus)} in den Spam-Ordner verschieben",
