@@ -25,3 +25,14 @@ services:
     mem_limit: 96m
     cpus: 0.15
     depends_on: [spamfilter]
+
+  # Einmaliger Lernlauf (startet nicht automatisch): mehr Speicher als der Dauerbetrieb.
+  train:
+    image: spamfilter:local
+    profiles: ["train"]
+    command: ["python", "-m", "spamfilter", "train"]
+    env_file: .env
+    volumes:
+      - ./data:/data
+    mem_limit: 512m
+    cpus: 0.5
