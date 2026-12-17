@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone, tzinfo
 
 _FLAG = ("would_move", "moved")
+BURST = 8  # so viele Meldungen in einer Minute gelten als Altbestand-Prüfung
 
 
 def _week_start(ts: float, tz: tzinfo) -> str:
@@ -21,9 +22,18 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
     offen           gemeldet, du hast noch nicht entschieden
     """
     mails: dict[str, dict] = {}
-    for r in sorted(rows, key=lambda r: r.get("ts", 0)):
+    rows = sorted(rows, key=lambda r: r.get("ts", 0))
+    # Ältere Einträge der einmaligen Altbestand-Prüfung haben keine Kennzeichnung:
+    # sie erkennt man daran, dass viele Meldungen in derselben Minute stehen.
+    per_min: dict[int, int] = {}
+    for r in rows:
+        if r.get("action") in _FLAG:
+            per_min[r["ts"] // 60] = per_min.get(r["ts"] // 60, 0) + 1
+    for r in rows:
         mid, act = r.get("mid"), r.get("action")
         if not mid or r.get("via") == "sweep":
+            continue
+        if act in _FLAG and per_min.get(r["ts"] // 60, 0) >= BURST:
             continue
         m = mails.setdefault(mid, {"ts": r["ts"], "flag": None, "spam": False, "ham": False})
         if act in _FLAG and m["flag"] is None:
