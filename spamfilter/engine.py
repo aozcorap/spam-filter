@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from .classifier import Classifier
+from .util import is_suspect
 
 log = logging.getLogger("spamfilter")
 HAM_KEEP_SECONDS = 14 * 86400
@@ -83,9 +84,10 @@ def _addr(frm: str) -> str:
 
 class Engine:
     def __init__(self, mb: MailboxLike, clf: Classifier, state: State, cfg: Settings,
-                 decisions: Path, notify: Callable[[str, str], None] | None = None):
+                 decisions: Path, notify: Callable[[str, str], None] | None = None,
+                 push: Callable[[str, str, int], None] | None = None):
         self.mb, self.clf, self.st, self.cfg = mb, clf, state, cfg
-        self.decisions, self.notify = decisions, notify
+        self.decisions, self.notify, self.push = decisions, notify, push
 
     def _log_decision(self, **kw) -> None:
         self.decisions.parent.mkdir(parents=True, exist_ok=True)
@@ -177,7 +179,8 @@ class Engine:
                 self.clf.train(raw, "ham")
                 stats["ham_learned"] += 1
                 del self.st.data["ham_pending"][uid_s]
-        self.update_view()
+        view = self.update_view()
+        self._maybe_push(view, stats["moved"])
         # Alte 'moved'-Einträge nach 30 Tagen vergessen
         self.st.data["moved"] = {k: v for k, v in self.st.data["moved"].items() if now - v < 30 * 86400}
         self.clf.save()
@@ -218,7 +221,23 @@ class Engine:
                 keep.append(item)  # Mail ist evtl. noch unterwegs, später nochmal versuchen
         self.st.data["pending_ham"] = keep
 
-    def update_view(self) -> None:
+    def _maybe_push(self, view: dict, moved_now: int) -> None:
+        """Eine Sammel-Nachricht pro Durchlauf: neu aussortiert und/oder mehr Spam-Verdacht als zuletzt."""
+        sus = sum(1 for m in view.get("inbox", []) if is_suspect(m, view, self.cfg.threshold))
+        last = self.st.data.get("last_sus")
+        self.st.data["last_sus"] = sus
+        parts = []
+        if moved_now:
+            parts.append(f"{moved_now} Mail{'s' if moved_now != 1 else ''} als Spam aussortiert")
+        if sus > (last or 0):
+            parts.append(f"{sus} Spam-Verdacht im Posteingang")
+        if parts and self.push:
+            try:
+                self.push("Spam-Filter", ", ".join(parts), sus)
+            except Exception as e:
+                log.warning("Push fehlgeschlagen: %s", e)
+
+    def update_view(self) -> dict:
         """Schreibt eine Kopie der letzten Mails (Posteingang + Spam-Ordner) für die Web-Oberfläche."""
         cache = self.st.data.setdefault("view_cache", {})
         fresh: dict[str, dict] = {}
@@ -251,6 +270,7 @@ class Engine:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(out, ensure_ascii=False))
         os.replace(tmp, path)
+        return out
 
     def sweep(self, limit: int = 300) -> dict:
         """Einmalige Prüfung der Mails, die schon im Posteingang liegen.

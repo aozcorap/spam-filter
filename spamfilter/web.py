@@ -13,7 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from . import push as webpush
 from .classifier import Classifier
+from .util import is_suspect
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"/icon-192.png": "image/png", "/icon-512.png": "image/png",
@@ -51,6 +53,24 @@ const n=Number(document.body.dataset.badge||0);
 try{n>0?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
 if(n>0)document.title='('+n+') Spam-Filter';
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+(async()=>{
+ const box=document.getElementById('pushbox');if(!box)return;
+ const u8=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');const r=atob(s+'='.repeat((4-s.length%4)%4));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+ const show=h=>{box.style.display='block';box.innerHTML=h};
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
+  show('Benachrichtigungen gehen in diesem Fenster nicht. <span class=s>iPhone: Seite erst zum Home-Bildschirm hinzufügen und von dort öffnen.</span>');return}
+ const post=sub=>fetch('/push/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});
+ const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+ const draw=()=>{
+  if(sub&&Notification.permission==='granted'){show('&#10003; Benachrichtigungen sind an. <button class=grey id=ptest style="margin-top:8px">Test senden</button><div class=s id=pmsg></div>');
+   document.getElementById('ptest').onclick=async()=>{document.getElementById('pmsg').textContent=await (await fetch('/push/test',{method:'POST'})).text()}}
+  else{show('<button id=pon>Benachrichtigungen aktivieren</button><div class=s id=pmsg style="margin-top:6px">Zeigt dir neue Spam-Verdachte, auch wenn die App zu ist.</div>');
+   document.getElementById('pon').onclick=async()=>{const m=document.getElementById('pmsg');
+    try{const p=await Notification.requestPermission();if(p!=='granted'){m.textContent='Nicht erlaubt. In den Einstellungen des Geräts freigeben.';return}
+     const key=await (await fetch('/push/key')).text();
+     sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:u8(key)});await post(sub);draw()}
+    catch(e){m.textContent='Hat nicht geklappt: '+e.message}}}};
+ if(sub)post(sub);draw()})();
 const t0=Date.now();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-t0>30000)location.reload()});
 </script>"""
 
@@ -97,7 +117,7 @@ def read_decisions(path: Path, limit: int = 100) -> list[dict]:
 
 
 def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbox: str,
-                 threshold: float = 0.9, trash_default: str = "Trash"):
+                 threshold: float = 0.9, trash_default: str = "Trash", contact: str = "https://localhost"):
     session = hmac.new(token.encode(), b"session", hashlib.sha256).hexdigest()
     lock = threading.Lock()
     view_path = data / "view.json"
@@ -112,14 +132,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             f.write(json.dumps({"mid": mid, "frm": frm, "label": "ham"}, ensure_ascii=False) + "\n")
 
     def suspects(v: dict) -> list[dict]:
-        white = set(v.get("whitelist", []))
-        out = []
-        for m in v.get("inbox", []):
-            frm = m["from"]
-            addr = frm[frm.rfind("<") + 1:].rstrip(">").strip().lower() if "<" in frm else frm.strip().lower()
-            if v.get("ready") and m.get("score", 0) >= v.get("threshold", threshold) and addr not in white and not m.get("ok"):
-                out.append(m)
-        return out
+        return [m for m in v.get("inbox", []) if is_suspect(m, v, threshold)]
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -144,7 +157,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
 
         def _form(self) -> dict:
             n = min(int(self.headers.get("Content-Length", 0)), 8192)
-            return {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode()).items()}
+            self._raw = self.rfile.read(n)
+            return {k: v[0] for k, v in parse_qs(self._raw.decode(errors="replace")).items()}
 
         def _login_page(self, err=""):
             self._send(page(f"<div class=card><form method=post action=/login>{err}"
@@ -189,6 +203,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             if msg:
                 body.append(f"<div class=msg>{escape(msg)}</div>")
             body.append(self._status(v))
+            body.append("<div class=card id=pushbox style='display:none'></div>")
             body.append(f"<div class=chips><a href='/' class='{'' if flt == 'sus' else 'on'}'>Alle ({len(mails)})</a>"
                         f"<a href='/?f=sus' class='{'on' if flt == 'sus' else ''}'>Spam-Verdacht ({len(sus)})</a></div>")
             if flt == "sus" and sus:
@@ -245,6 +260,11 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                 return self._send(f.read_bytes(), ctype=STATIC_FILES[u.path], headers=[("Cache-Control", "public, max-age=86400")])
             if not self._authed():
                 return self._login_page()
+            if u.path == "/push/key":
+                try:
+                    return self._send(webpush.ensure_keys(data).encode(), ctype="text/plain")
+                except Exception:
+                    return self._send(b"", 503)
             q = parse_qs(u.query)
             msg = q.get("m", [""])[0]
             if u.path == "/spam":
@@ -325,6 +345,19 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                 return self._login_page("<p>Falscher Code.</p>")
             if not self._authed():
                 return self._send(b"", 401)
+            if self.path == "/push/subscribe":
+                try:
+                    ok = webpush.add_sub(data, json.loads(self._raw))
+                except ValueError:
+                    ok = False
+                return self._send(b"ok" if ok else b"bad", 200 if ok else 400, ctype="text/plain")
+            if self.path == "/push/test":
+                v = read_json(view_path, {})
+                try:
+                    n = webpush.send_all(data, "Spam-Filter", "Test: So sehen Benachrichtigungen aus.", len(suspects(v)), contact)
+                except Exception:
+                    return self._send("Senden fehlgeschlagen.".encode(), ctype="text/plain")
+                return self._send(f"Test an {n} Gerät(e) gesendet.".encode(), ctype="text/plain")
             if self.path == "/act":
                 op = form.get("op", "")
                 try:
@@ -344,6 +377,15 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
 SW = """self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{e.respondWith(fetch(e.request))});
+self.addEventListener('push',e=>{
+  let d={};try{d=e.data.json()}catch(_){d={title:'Spam-Filter',body:e.data?e.data.text():''}}
+  const jobs=[self.registration.showNotification(d.title||'Spam-Filter',{body:d.body||'',icon:'/icon-192.png',badge:'/icon-192.png',tag:'spam',renotify:true,data:{url:'/?f=sus'}})];
+  if(self.navigator.setAppBadge&&typeof d.badge==='number'){jobs.push(d.badge>0?self.navigator.setAppBadge(d.badge):self.navigator.clearAppBadge())}
+  e.waitUntil(Promise.all(jobs.map(p=>Promise.resolve(p).catch(()=>{}))))});
+self.addEventListener('notificationclick',e=>{e.notification.close();
+  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>{
+    for(const c of cs){if('focus' in c){c.navigate&&c.navigate('/?f=sus');return c.focus()}}
+    return self.clients.openWindow('/?f=sus')}))});
 """
 
 
@@ -359,5 +401,6 @@ def serve() -> None:
                               env["IMAP_PASSWORD"].strip("\r\n"))
     h = make_handler(env["WEB_TOKEN"], Path(env.get("DATA_DIR", "data")), factory,
                      env.get("SPAM_FOLDER", "Spam"), env.get("INBOX_FOLDER", "INBOX"),
-                     float(env.get("THRESHOLD", "0.9")), env.get("TRASH_FOLDER", "Trash"))
+                     float(env.get("THRESHOLD", "0.9")), env.get("TRASH_FOLDER", "Trash"),
+                     env.get("PUSH_CONTACT", "https://localhost"))
     ThreadingHTTPServer(("0.0.0.0", int(env.get("WEB_PORT", "8080"))), h).serve_forever()
