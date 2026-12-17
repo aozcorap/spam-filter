@@ -104,6 +104,18 @@ class Tests(unittest.TestCase):
         # kein bootstrap: erster Lauf darf Altbestand nicht anfassen
         self.assertEqual(eng.run_once()["checked"], 0)
 
+    def test_picks_up_training_from_other_process(self):
+        self.sent = []
+        eng = self.engine()  # Dauerbetrieb: Modell leer im Speicher
+        eng.baseline()
+        other = self.engine()  # separater Lernlauf schreibt Modell auf die Platte
+        other.bootstrap(["INBOX"])
+        self.assertFalse(eng.clf.ready)
+        eng.run_once()
+        self.assertTrue(eng.clf.ready)
+        # leeres Modell darf das gelernte nicht überschreiben
+        self.assertTrue(Classifier(self.d / "m.json").ready)
+
     def test_not_ready_never_moves(self):
         self.sent = []
         eng = self.engine()

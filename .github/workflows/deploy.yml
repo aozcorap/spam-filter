@@ -90,7 +90,7 @@ jobs:
 
       - name: Einmalig lernen
         if: inputs.action == 'train'
-        run: ssh srv "cd $DIR && docker compose build && docker compose run --rm train"
+        run: ssh srv "cd $DIR && docker compose build && docker compose stop spamfilter && docker compose run --rm train"
 
       - name: Web-Adresse einrichten (nginx, nur neuer Eintrag)
         if: inputs.action == 'nginx'
