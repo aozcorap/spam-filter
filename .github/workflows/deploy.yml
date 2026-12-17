@@ -121,4 +121,4 @@ jobs:
 
       - name: Starten
         if: inputs.action != 'nginx'
-        run: ssh srv "cd $DIR && docker compose up -d --build && sleep 5 && docker compose logs --tail 20 spamfilter"
+        run: ssh srv "cd $DIR && docker compose up -d --build && sleep 75 && echo '--- Logs der letzten 90 Sekunden ---' && docker compose logs --since 90s spamfilter | tail -20; echo '--- Rechte im Container ---'; docker compose exec -T spamfilter sh -c 'id -u; ls -ln /data'"
