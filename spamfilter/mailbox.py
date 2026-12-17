@@ -9,7 +9,9 @@ class Mailbox:
     def __init__(self, host: str, user: str, password: str, port: int = 993):
         self.conn = imaplib.IMAP4_SSL(host, port)
         self.conn.login(user, password)
-        self._move_ok = b"MOVE" in b" ".join(self.conn.capabilities)
+        typ, data = self.conn.capability()
+        caps = data[0].decode(errors="replace").upper().split() if typ == "OK" and data and data[0] else []
+        self._move_ok = "MOVE" in caps
 
     def close(self) -> None:
         try:
