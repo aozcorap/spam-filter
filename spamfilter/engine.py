@@ -166,6 +166,40 @@ class Engine:
         self.st.save()
         return stats
 
+    def sweep(self, limit: int = 300) -> dict:
+        """Einmalige Prüfung der Mails, die schon im Posteingang liegen.
+        Trockenlauf: nur melden. Scharf: verschieben und als Spam lernen (der Nutzer hat vorher geprüft)."""
+        self._reload()
+        stats = {"checked": 0, "would_move": 0, "moved": 0, "skipped_whitelist": 0, "not_ready": not self.clf.ready}
+        now = time.time()
+        if not self.clf.ready:
+            return stats
+        for uid in self.mb.list_uids(self.cfg.inbox)[-limit:]:
+            try:
+                raw, flags = self.mb.fetch(self.cfg.inbox, uid)
+            except Exception:
+                continue
+            mid, frm, subj = _headers(raw)
+            stats["checked"] += 1
+            if _addr(frm) in self.st.data["whitelist"]:
+                stats["skipped_whitelist"] += 1
+                continue
+            score = self.clf.score(raw)
+            if score < self.cfg.threshold:
+                continue
+            if self.cfg.dry_run:
+                stats["would_move"] += 1
+                self._log_decision(action="would_move", mid=mid, frm=frm, subject=subj, score=round(score, 3))
+            else:
+                self.mb.move(self.cfg.inbox, uid, self.cfg.spam_folder)
+                self.clf.train(raw, "spam")
+                self.st.data["moved"][mid] = now
+                stats["moved"] += 1
+                self._log_decision(action="moved", mid=mid, frm=frm, subject=subj, score=round(score, 3))
+        self.clf.save()
+        self.st.save()
+        return stats
+
     def bootstrap(self, ham_folders: list[str], limit: int = 500) -> dict:
         """Startwissen: Spam-Ordner = Spam, Posteingang/Archiv = normale Post."""
         out = {"spam": 0, "ham": 0}
