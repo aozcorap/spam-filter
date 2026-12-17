@@ -90,7 +90,7 @@ jobs:
 
       - name: Einmalig lernen
         if: inputs.action == 'train'
-        run: ssh srv "cd $DIR && docker compose build && docker compose run --rm spamfilter python -m spamfilter train"
+        run: ssh srv "cd $DIR && docker compose build && docker run --rm --memory 512m --cpus 0.5 --env-file .env -v $DIR/data:/data spamfilter:local python -m spamfilter train"
 
       - name: Web-Adresse einrichten (nginx, nur neuer Eintrag)
         if: inputs.action == 'nginx'
