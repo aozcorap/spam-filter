@@ -29,10 +29,11 @@ Adresse: `https://spam.204-168-249-66.sslip.io`, Anmeldung mit `WEB_TOKEN` (mind
 
 - **Posteingang:** Chips *Ungelesen* (Standard, blau), *Spam-Verdacht* (rot, pulsiert solange es Verdacht gibt), *Alle*.
   Neueste zuerst, deutsche Zeit. Knöpfe: Ist Spam, Kein Spam, Löschen, bei Verdacht auch "Alle verschieben".
-- **Spam-Ordner:** Inhalt des Spam-Ordners, "Doch kein Spam" holt Fehlgriffe zurück.
+- **Spam:** Inhalt des Spam-Ordners, "Doch kein Spam" holt Fehlgriffe zurück.
 - **Bilanz:** Wie gut arbeitet der Filter? Pro Woche: *erkannt* (gemeldet und wirklich Spam), *durchgerutscht* (du hast es als
   Spam markiert, der Filter nicht), *Fehlalarm* (gemeldet, aber du sagtest "Kein Spam"), *offen* (noch nicht entschieden).
-  Gerechnet aus dem Verlauf, zählt ab dem Einbau, nicht rückwirkend. Mails aus der einmaligen Prüfung des Altbestands (`sweep`) zählen nicht mit.
+  Gerechnet aus dem Verlauf, zählt ab dem Einbau, nicht rückwirkend. Mails aus der einmaligen Prüfung des Altbestands (`sweep`) zählen nicht mit (neue Einträge sind gekennzeichnet, ältere erkennt die Bilanz daran, dass 8 oder mehr Meldungen in einer Minute stehen).
+  **Wann auf Automatik umschalten:** Fehlalarme selten (Richtwert höchstens 1 auf 50 Meldungen), Erkennung mindestens etwa 80 %, und mindestens 30 bis 50 entschiedene Mails. Das sind Richtwerte, keine feste Regel. Umgeschaltet wird nur auf Zuruf: Workflow `deploy` mit `live` an.
 - **Verlauf:** was der Filter entschieden hat.
 - **Als App:** iPhone: Safari, Teilen, "Zum Home-Bildschirm" (Icon: Türsteher mit Brief). Mac: Chrome, "Seite als App installieren",
   oder Safari, "Zum Dock hinzufügen".
