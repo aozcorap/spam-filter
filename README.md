@@ -83,6 +83,11 @@ Grenze: Die Sicherungen liegen auf demselben Server. Sie schützen vor Fehlern u
 Dafür ist eine Hetzner-Server-Sicherung (Snapshot/Backups in der Hetzner-Konsole) die richtige Lösung. Dieses Repo ist öffentlich,
 darum werden Lerndaten (Absender, Betreffs) bewusst nicht dort abgelegt.
 
+**Wofür die Sicherung da ist und wer sie nutzt:** Niemand im Alltag. Der Filter legt sie selbst an, ohne Zutun. Sie ist eine Versicherung für den
+Fehlerfall: Ist das Modell kaputt oder leer (die Web-App zeigt dann "Gelernt: 0 Spam", oder der Filter meldet alles oder nichts), holt die Aktion
+`restore` den letzten guten Stand zurück. `status` zeigt nur an, welche Sicherungen es gibt. Es bleiben die letzten 14 Tage (eine pro Tag, ca. 1 MB je Stand, also höchstens etwa 15 MB).
+Bewusst so gewählt: täglich sichern, damit im Fehlerfall höchstens ein Tag Lernen verloren geht.
+
 **Schutz vor Aussperrung:** Schlägt die Anmeldung bei IONOS fehl, wartet der Filter 15 Minuten, bevor er es wieder versucht.
 
 ## Befehle und Einstellungen
