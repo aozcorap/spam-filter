@@ -86,3 +86,20 @@ class Mailbox:
         except Exception:
             pass
         return default
+
+    def flags(self, folder: str) -> dict[int, set[str]]:
+        """Flags (z. B. \\Seen) aller Mails eines Ordners in einem Aufruf."""
+        if self._current != folder:
+            self._select(folder)
+        try:
+            typ, data = self.conn.uid("FETCH", "1:*", "(FLAGS)")
+        except Exception:
+            return {}
+        out: dict[int, set[str]] = {}
+        for item in data or []:
+            line = item if isinstance(item, bytes) else (item[0] if item else b"")
+            text = line.decode(errors="replace")
+            u, f = re.search(r"UID (\d+)", text), re.search(r"FLAGS \(([^)]*)\)", text)
+            if u and f:
+                out[int(u.group(1))] = set(re.findall(r"\\\w+", f.group(1)))
+        return out
