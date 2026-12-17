@@ -48,7 +48,7 @@ jobs:
 
       - name: Code übertragen
         run: |
-          ssh srv "mkdir -p $DIR/data"
+          ssh srv "mkdir -p $DIR/data && chown -R 10001:10001 $DIR/data"
           tar czf - Dockerfile docker-compose.yml spamfilter | ssh srv "cd $DIR && tar xzf -"
 
       - name: Konfiguration schreiben
