@@ -70,6 +70,8 @@ jobs:
           IMAP_USER=$(printf '%s' "$IMAP_USER" | tr -d '\r\n')
           IMAP_PASSWORD=$(printf '%s' "$IMAP_PASSWORD" | tr -d '\r\n')
           WEB_TOKEN=$(printf '%s' "$WEB_TOKEN" | tr -d '\r\n')
+          # Diagnose ohne Inhalte: nur Längen und Anzahl Sonderzeichen
+          echo "Benutzername: ${#IMAP_USER} Zeichen, Passwort: ${#IMAP_PASSWORD} Zeichen, davon Sonderzeichen: $(printf '%s' "$IMAP_PASSWORD" | LC_ALL=C tr -d 'A-Za-z0-9' | wc -c)"
           {
             echo "IMAP_HOST=imap.ionos.de"
             echo "IMAP_USER='$IMAP_USER'"
