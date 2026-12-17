@@ -26,6 +26,7 @@ class MailboxLike(Protocol):
     def fetch(self, folder: str, uid: int) -> tuple[bytes, set[str]]: ...
     def move(self, folder: str, uid: int, dest: str) -> None: ...
     def find_by_mid(self, folder: str, mid: str) -> int | None: ...
+    def flags(self, folder: str) -> dict[int, set[str]]: ...
 
 
 @dataclass
@@ -246,6 +247,10 @@ class Engine:
         for name, folder, limit in (("inbox", self.cfg.inbox, VIEW_INBOX), ("spam", self.cfg.spam_folder, VIEW_SPAM)):
             validity = self.mb.uidvalidity(folder)
             rows = []
+            try:
+                flagmap = self.mb.flags(folder)
+            except Exception:
+                flagmap = {}
             for uid in self.mb.list_uids(folder)[-limit:][::-1]:
                 key = f"{validity}:{folder}:{uid}"
                 meta = cache.get(key)
@@ -259,6 +264,8 @@ class Engine:
                     fetched += 1
                     meta = _meta(raw, flags)
                     meta["score"] = round(self.clf.score(raw), 3) if name == "inbox" and self.clf.ready else 0.0
+                if uid in flagmap:  # gelesen/ungelesen kann sich in Outlook oder am Handy ändern
+                    meta["seen"] = "\\Seen" in flagmap[uid]
                 fresh[key] = meta
                 rows.append(meta)
             rows.sort(key=lambda m: m["ts"], reverse=True)

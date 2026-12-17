@@ -20,21 +20,22 @@ HAM = [mail(f"kollege{i}@firma.de", "Besprechung Projekt Angebot",
 class FakeMailbox:
     def __init__(self):
         self.f = {"INBOX": {}, "Spam": {}}
-        self.flags = {}
+        self._flags = {}
         self.next = {"INBOX": 1, "Spam": 1}
 
     def add(self, folder, raw, flags=()):
         uid = self.next[folder]; self.next[folder] += 1
-        self.f[folder][uid] = raw; self.flags[(folder, uid)] = set(flags)
+        self.f[folder][uid] = raw; self._flags[(folder, uid)] = set(flags)
         return uid
 
+    def flags(self, folder): return {u: set(self._flags[(folder, u)]) for u in self.f[folder]}
     def uidvalidity(self, folder): return 1
     def list_uids(self, folder, min_uid=1): return [u for u in sorted(self.f[folder]) if u >= min_uid]
 
     def fetch(self, folder, uid):
         if uid not in self.f[folder]:
             raise RuntimeError("weg")
-        return self.f[folder][uid], self.flags[(folder, uid)]
+        return self.f[folder][uid], self._flags[(folder, uid)]
 
     def move(self, folder, uid, dest):
         raw = self.f[folder].pop(uid)
@@ -137,7 +138,8 @@ class WebTests(unittest.TestCase):
         now = int(time.time())
         mails = lambda *xs: [{"mid": m, "from": f, "subject": s, "ts": now, "seen": False, "score": sc} for m, f, s, sc in xs]
         view = {"ts": now, "ready": True, "threshold": 0.9, "whitelist": [],
-                "inbox": mails(("<a@b>", "x@y.top", "<script>Gewinn", 0.99), ("<c@d>", "chef@firma.de", "Projekt", 0.1)),
+                "inbox": mails(("<a@b>", "x@y.top", "<script>Gewinn", 0.99), ("<c@d>", "chef@firma.de", "Projekt", 0.1))
+                         + [{"mid": "<r@r>", "from": "alt@firma.de", "subject": "Schon gelesen", "ts": now - 9, "seen": True, "score": 0.0}],
                 "spam": mails(("<e@f>", "s@s.top", "Kredit", 0.0))}
         (self.d / "view.json").write_text(json.dumps(view))
         self.calls = []
@@ -184,11 +186,25 @@ class WebTests(unittest.TestCase):
     def test_inbox_shows_suspects_and_rest_escaped(self):
         code, body, _ = self._req("/", cookie=self.ck)
         self.assertIn("Spam-Verdacht (1)", body)
-        self.assertIn("Alle (2)", body)
+        self.assertIn("Ungelesen (2)", body)
+        self.assertIn("Alle (3)", body)
         self.assertIn("data-badge=1", body)
+        self.assertIn("data-confirm=", body)  # eigener Dialog statt Browser-Fenster
+        self.assertNotIn("onsubmit", body)
         self.assertIn("&lt;script&gt;Gewinn", body)
         self.assertNotIn("<script>Gewinn", body)
         self.assertIn("Projekt", body)
+
+    def test_default_view_is_unread_only_and_all_shows_read(self):
+        _, body, _ = self._req("/", cookie=self.ck)
+        self.assertNotIn("Schon gelesen", body)
+        _, body, _ = self._req("/?f=all", cookie=self.ck)
+        self.assertIn("Schon gelesen", body)
+
+    def test_times_are_german(self):
+        from spamfilter.web import _fmt
+        self.assertEqual(_fmt(1767225600), "01.01. 01:00")  # 00:00 UTC im Winter = 01:00 deutsche Zeit
+        self.assertEqual(_fmt(1782907200), "01.07. 14:00")  # 12:00 UTC im Sommer = 14:00 (Sommerzeit)
 
     def test_filter_shows_only_suspects_with_bulk_button(self):
         _, body, _ = self._req("/?f=sus", cookie=self.ck)
@@ -285,6 +301,12 @@ class ViewAndFeedbackTests(unittest.TestCase):
         self.assertTrue(view["ready"])
         self.assertEqual(len(view["inbox"]), 40)
         self.assertEqual(len(view["spam"]), 41)
+        self.assertTrue(all(m["seen"] is False for m in view["inbox"]))
+        # in Outlook gelesen -> die Ansicht merkt es beim nächsten Durchlauf
+        self.mb._flags[("INBOX", 1)] = {"\\Seen"}
+        eng.run_once()
+        view = json.loads((self.d / "view.json").read_text())
+        self.assertEqual(sum(1 for m in view["inbox"] if m["seen"]), 1)
         # Nutzer: 'Kein Spam' für Absender -> Whitelist + Lernen
         (self.d / "feedback.jsonl").write_text(json.dumps({"mid": "<h1>", "frm": "kollege1@firma.de", "label": "ham"}) + "\n")
         before = eng.clf.docs["ham"]

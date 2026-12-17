@@ -11,7 +11,9 @@ from html import escape
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, quote, urlsplit
+from zoneinfo import ZoneInfo
 
 from . import push as webpush
 from .classifier import Classifier
@@ -32,7 +34,7 @@ header a{color:#fff;text-decoration:none;font-size:22px;padding:0 6px}
 nav{display:flex;background:#1c2733}nav a{flex:1;text-align:center;padding:10px 4px;color:#b8c2cc;text-decoration:none;font-size:15px;border-bottom:3px solid transparent}
 nav a.on{color:#fff;border-color:#4aa3df}
 main{padding:12px;max-width:640px;margin:auto}
-.chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 6px;border-radius:20px;background:#e3e6ea;color:#222;text-decoration:none;font-size:14px}
+.chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 4px;border-radius:20px;background:#e3e6ea;color:#222;text-decoration:none;font-size:13px}
 .chips a.on{background:#1c2733;color:#fff}
 .stat{font-size:13px;color:#555;margin:2px 0 8px}
 .card{background:#fff;border-radius:10px;padding:12px;margin:8px 0;box-shadow:0 1px 3px #0002}
@@ -42,13 +44,23 @@ main{padding:12px;max-width:640px;margin:auto}
 .row{display:flex;gap:8px;margin-top:8px}.row form{flex:1;margin:0}
 button{font:inherit;font-size:15px;padding:11px 8px;border:0;border-radius:8px;background:#2471a3;color:#fff;width:100%;cursor:pointer}
 button.red{background:#c0392b}button.grey{background:#e3e6ea;color:#222}button.del{background:#fff;color:#a93226;border:1px solid #e0b4af}
+#modal{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;justify-content:center;z-index:9}
+#modal.on{display:flex}.sheet{background:#fff;width:100%;max-width:640px;border-radius:16px 16px 0 0;padding:18px 16px max(18px,env(safe-area-inset-bottom))}
+.sheet p{margin:0 0 14px;font-size:17px;font-weight:600}.sheet .row button{padding:14px 8px}
 .msg{background:#e8f4ea;border:1px solid #b7dfbf;border-radius:8px;padding:10px;margin:8px 0}
 .warn{background:#fff4e0;border:1px solid #f0d49a}
 input[type=password]{font-size:16px;padding:10px;width:100%}
 .badge{font-size:11px;color:#fff;background:#c0392b;border-radius:4px;padding:2px 6px;margin-left:4px}
 .tag{font-size:11px;color:#fff;background:#c0392b;border-radius:4px;padding:2px 6px}.tag.would_move{background:#d68910}.tag.rescued,.tag.learned_ham{background:#27ae60}"""
 
-JS = """<script>
+JS = """<div id=modal><div class=sheet><p id=mtext></p><div class=row><button class=grey id=mno type=button>Abbrechen</button><button class=red id=myes type=button>OK</button></div></div></div>
+<script>
+let pend=null;const md=document.getElementById('modal');
+document.addEventListener('submit',e=>{const f=e.target;if(f.dataset&&f.dataset.confirm&&!f.dataset.ok){e.preventDefault();pend=f;
+ document.getElementById('mtext').textContent=f.dataset.confirm;document.getElementById('myes').textContent=f.dataset.yes||'OK';md.classList.add('on')}});
+document.getElementById('mno').onclick=()=>{md.classList.remove('on');pend=null};
+md.onclick=e=>{if(e.target===md){md.classList.remove('on');pend=null}};
+document.getElementById('myes').onclick=()=>{if(pend){pend.dataset.ok=1;md.classList.remove('on');pend.submit()}};
 const n=Number(document.body.dataset.badge||0);
 try{n>0?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
 if(n>0)document.title='('+n+') Spam-Filter';
@@ -84,7 +96,7 @@ def page(body: str, tab: str = "", badge: int = 0, refresh: str = "/", title: st
     nav = f"<nav>{a('/', 'inbox', 'Posteingang')}{a('/spam', 'spam', 'Spam-Ordner')}{a('/log', 'log', 'Verlauf')}</nav>" if tab else ""
     return (f"<!doctype html><html lang=de><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{escape(title)}</title>"
-            "<link rel=manifest href=/manifest.webmanifest><link rel=apple-touch-icon href=/apple-touch-icon.png>"
+            "<link rel=icon type=image/png href=/icon-192.png><link rel=manifest href=/manifest.webmanifest><link rel=apple-touch-icon href=/apple-touch-icon.png>"
             "<meta name=theme-color content='#1c2733'><meta name=apple-mobile-web-app-capable content=yes>"
             "<meta name=mobile-web-app-capable content=yes><meta name=apple-mobile-web-app-title content='Spam-Filter'>"
             "<meta name=apple-mobile-web-app-status-bar-style content=black-translucent>"
@@ -93,8 +105,14 @@ def page(body: str, tab: str = "", badge: int = 0, refresh: str = "/", title: st
             f"{nav}<main>{body}</main>{JS}</body></html>").encode()
 
 
+try:
+    TZ = ZoneInfo(os.environ.get("TZ_NAME", "Europe/Berlin"))
+except Exception:  # ohne Zeitzonendaten: mitteleuropäische Winterzeit als Notbehelf
+    TZ = timezone(timedelta(hours=1))
+
+
 def _fmt(ts: int) -> str:
-    return time.strftime("%d.%m. %H:%M", time.localtime(ts)) if ts else ""
+    return datetime.fromtimestamp(ts, TZ).strftime("%d.%m. %H:%M") if ts else ""
 
 
 def read_json(path: Path, default):
@@ -166,8 +184,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                             "<div class=row><button>Anmelden</button></div></form></div>"))
 
         # ---------- Ansichten ----------
-        def _btn(self, op: str, mid: str, label: str, cls: str = "", f: str = "", confirm: str = "") -> str:
-            conf = f" onsubmit=\"return confirm('{confirm}')\"" if confirm else ""
+        def _btn(self, op: str, mid: str, label: str, cls: str = "", f: str = "", confirm: str = "", yes: str = "OK") -> str:
+            conf = f" data-confirm=\"{escape(confirm, True)}\" data-yes=\"{escape(yes, True)}\"" if confirm else ""
             return (f"<form method=post action=/act{conf}><input type=hidden name=op value={op}>"
                     f"<input type=hidden name=f value={f}>"
                     f"<input type=hidden name=mid value=\"{escape(mid, True)}\">"
@@ -197,29 +215,35 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             sus = suspects(v)
             sus_ids = {m["mid"] for m in sus}
             mails = sorted(v.get("inbox", []), key=lambda m: m["ts"], reverse=True)  # neueste zuerst
-            shown = [m for m in mails if m["mid"] in sus_ids] if flt == "sus" else mails
-            refresh = "/?f=sus" if flt == "sus" else "/"
+            unread = [m for m in mails if not m.get("seen")]
+            shown = {"sus": [m for m in mails if m["mid"] in sus_ids], "all": mails}.get(flt, unread)
+            refresh = {"sus": "/?f=sus", "all": "/?f=all"}.get(flt, "/")
             body = []
             if msg:
                 body.append(f"<div class=msg>{escape(msg)}</div>")
             body.append(self._status(v))
             body.append("<div class=card id=pushbox style='display:none'></div>")
-            body.append(f"<div class=chips><a href='/' class='{'' if flt == 'sus' else 'on'}'>Alle ({len(mails)})</a>"
-                        f"<a href='/?f=sus' class='{'on' if flt == 'sus' else ''}'>Spam-Verdacht ({len(sus)})</a></div>")
+            on = lambda k: "on" if flt == k else ""
+            body.append(f"<div class=chips><a href='/' class='{on('')}'>Ungelesen ({len(unread)})</a>"
+                        f"<a href='/?f=sus' class='{on('sus')}'>Spam-Verdacht ({len(sus)})</a>"
+                        f"<a href='/?f=all' class='{on('all')}'>Alle ({len(mails)})</a></div>")
             if flt == "sus" and sus:
                 body.append("<div class=card>" + self._btn("bulk", "", f"Alle {len(sus)} in den Spam-Ordner verschieben",
-                                                           "red", "sus", "Alle Verdachts-Mails in den Spam-Ordner verschieben?") + "</div>")
+                                                           "red", "sus", f"Alle {len(sus)} Verdachts-Mails in den Spam-Ordner verschieben?",
+                                                           "Verschieben") + "</div>")
             for m in shown:
                 if m["mid"] in sus_ids:
                     btns = ("<div class=row>" + self._btn("spam", m["mid"], "Ist Spam", "red", flt)
                             + self._btn("ham", m["mid"], "Kein Spam", "grey", flt) + "</div>"
-                            "<div class=row>" + self._btn("del", m["mid"], "Löschen", "del", flt, "In den Papierkorb?") + "</div>")
+                            "<div class=row>" + self._btn("del", m["mid"], "Löschen", "del", flt,
+                                                         "Diese Mail in den Papierkorb legen?", "In den Papierkorb") + "</div>")
                 else:
                     btns = ("<div class=row>" + self._btn("spam", m["mid"], "Das ist Spam", "grey", flt)
-                            + self._btn("del", m["mid"], "Löschen", "del", flt, "In den Papierkorb?") + "</div>")
+                            + self._btn("del", m["mid"], "Löschen", "del", flt,
+                                        "Diese Mail in den Papierkorb legen?", "In den Papierkorb") + "</div>")
                 body.append(self._mail_card(m, btns, m["mid"] in sus_ids))
             if not shown:
-                body.append("<div class=card>Nichts zu zeigen.</div>")
+                body.append("<div class=card>" + ("Keine ungelesenen Mails." if flt == "" else "Nichts zu zeigen.") + "</div>")
             self._send(page("".join(body), "inbox", len(sus), refresh))
 
         def _view_spam(self, msg: str):
@@ -234,7 +258,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                 body.append("<div class=card>Der Spam-Ordner ist leer.</div>")
             for m in v.get("spam", []):
                 body.append(self._mail_card(m, "<div class=row>" + self._btn("back", m["mid"], "Doch kein Spam")
-                                            + self._btn("delspam", m["mid"], "Löschen", "del", "", "In den Papierkorb?") + "</div>"))
+                                            + self._btn("delspam", m["mid"], "Löschen", "del", "", "Diese Mail in den Papierkorb legen?", "In den Papierkorb") + "</div>"))
             self._send(page("".join(body), "spam", len(suspects(v)), "/spam"))
 
         def _view_log(self):
@@ -271,7 +295,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                 return self._view_spam(msg)
             if u.path == "/log":
                 return self._view_log()
-            self._view_inbox(msg, "sus" if q.get("f", [""])[0] == "sus" else "")
+            self._view_inbox(msg, q.get("f", [""])[0] if q.get("f", [""])[0] in ("sus", "all") else "")
 
         # ---------- Aktionen ----------
         def _do(self, op: str, mid: str) -> str:
@@ -367,7 +391,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                 if op in ("back", "delspam"):
                     target = "/spam?"
                 else:
-                    target = "/?f=sus&" if form.get("f") == "sus" else "/?"
+                    target = f"/?f={form['f']}&" if form.get("f") in ("sus", "all") else "/?"
                 return self._redirect(f"{target}m={quote(msg)}")
             self._send(b"", 404)
 

@@ -24,6 +24,8 @@ class FakeIMAP:
         self.log.append((cmd, *args))
         if cmd == "SEARCH":
             return "OK", [b"2 5 9"]
+        if cmd == "FETCH" and args[1] == "(FLAGS)":
+            return "OK", [b"1 (UID 5 FLAGS (\\Seen \\Flagged))", b"2 (UID 9 FLAGS ())"]
         if cmd == "FETCH":
             return "OK", [(b"1 (UID 5 FLAGS (\\Seen \\Flagged) BODY[] {%d}" % len(RAW), RAW), b")"]
         return "OK", [b""]
@@ -63,6 +65,9 @@ class MailboxTests(unittest.TestCase):
         fetches = [e for e in mb.conn.log if e[0] == "FETCH"]
         self.assertIn("<0.250000>", fetches[0][2])
         self.assertEqual(len([e for e in mb.conn.log if e == ("select", '"INBOX"')]), 1)
+
+    def test_flags_of_all_mails(self):
+        self.assertEqual(mailbox().flags("INBOX"), {5: {"\\Seen", "\\Flagged"}, 9: set()})
 
     def test_trash_folder_from_special_use(self):
         self.assertEqual(mailbox().trash_folder(), "Gelöschte Elemente")
