@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = ausrollen, train = einmalig lernen, sweep = vorhandene Mails im Posteingang prüfen, nginx = Web-Adresse einrichten (einmalig)"
+        description: "deploy = ausrollen, train = einmalig lernen, sweep = vorhandene Mails im Posteingang prüfen, nginx = Web-Adresse einrichten (einmalig), restore = letzte Sicherung des Lernstands zurückspielen"
         type: choice
-        options: [deploy, train, sweep, nginx]
+        options: [deploy, train, sweep, nginx, restore]
         default: deploy
       live:
         description: "true = Mails wirklich verschieben, false = nur Trockenlauf"
@@ -92,7 +92,11 @@ jobs:
 
       - name: Einmalig lernen
         if: inputs.action == 'train'
-        run: ssh srv "cd $DIR && docker compose build && docker compose stop spamfilter && docker compose run --rm train"
+        run: ssh srv "cd $DIR && docker compose build && docker compose stop spamfilter && docker compose run --rm train python -m spamfilter backup && docker compose run --rm train"
+
+      - name: Lernstand zurückspielen
+        if: inputs.action == 'restore'
+        run: ssh srv "cd $DIR && docker compose build && docker compose stop spamfilter web && docker compose run --rm train python -m spamfilter restore"
 
       - name: Web-Adresse einrichten (nginx, nur neuer Eintrag)
         if: inputs.action == 'nginx'

@@ -50,6 +50,7 @@ Jeder Push auf `main` (außer reine README- oder Test-Änderungen) deployt autom
 | `train` | Einmal lernen aus Spam-Ordner und Posteingang. Stoppt vorher den Filter. |
 | `sweep` | Einmal alle vorhandenen Posteingangs-Mails prüfen (trocken, mit `live` wirklich verschieben). |
 | `nginx` | Web-Adresse einrichten (nginx-Block plus Zertifikat). Nur einmal nötig. |
+| `restore` | Neueste Sicherung des Lernstands zurückspielen. |
 
 Nur `deploy` setzt die Betriebsart neu. Alle anderen Aktionen behalten sie bei.
 
@@ -67,11 +68,19 @@ Daten in `/opt/spam-filter/data`:
 | `state.json` | Merkzettel, welche Mails schon gesehen sind |
 | `view.json` | Schnappschuss für die Web-App (150 Posteingang, 60 Spam) |
 | `decisions.jsonl` | Verlauf, nur die letzten 5.000 Einträge |
+| `backups/` | Sicherungen des Lernstands (siehe unten) |
 | `feedback.jsonl` | Knopfdrücke aus der Web-App, bis der Filter sie verarbeitet hat |
 | `push_subs.json`, `vapid_*` | Geräte für Benachrichtigungen und deren Schlüssel |
 
 **Wachstum:** Es werden keine Mails gespeichert, nur Zähler. Das Wörterbuch ist auf 60.000 Wörter begrenzt (die seltensten
 fliegen raus), der Verlauf auf 5.000 Einträge. Der Speicherbedarf bleibt dadurch klein.
+
+**Sicherung:** Der Filter sichert den Lernstand (`model.json`, `state.json`, Verlauf, Geräte für Benachrichtigungen) einmal täglich nach
+`data/backups/`, die letzten 14 bleiben. Vor jedem `train` wird zusätzlich gesichert. Ein leeres oder kaputtes Modell wird nie gesichert,
+damit es keine gute Sicherung verdrängt. Zurückspielen: Workflow, Aktion `restore` (nimmt die neueste Sicherung, sichert den aktuellen Stand vorher).
+Grenze: Die Sicherungen liegen auf demselben Server. Sie schützen vor Fehlern und Überschreiben, **nicht** vor einem Totalverlust des Servers.
+Dafür ist eine Hetzner-Server-Sicherung (Snapshot/Backups in der Hetzner-Konsole) die richtige Lösung. Dieses Repo ist öffentlich,
+darum werden Lerndaten (Absender, Betreffs) bewusst nicht dort abgelegt.
 
 **Schutz vor Aussperrung:** Schlägt die Anmeldung bei IONOS fehl, wartet der Filter 15 Minuten, bevor er es wieder versucht.
 
@@ -80,6 +89,7 @@ fliegen raus), der Verlauf auf 5.000 Einträge. Der Speicherbedarf bleibt dadurc
 - `python -m spamfilter once` ein Durchlauf, `run` Dauerbetrieb
 - `python -m spamfilter web` Web-App (Port 8080)
 - `python -m spamfilter sweep` vorhandene Posteingangs-Mails prüfen
+- `python -m spamfilter backup` / `restore [Name]` Lernstand sichern / zurückspielen (ohne Postfach-Anmeldung)
 
 Umgebungsvariablen: `IMAP_USER`, `IMAP_PASSWORD` (Pflicht), `IMAP_HOST` (imap.ionos.de), `SPAM_FOLDER` (Spam),
 `INBOX_FOLDER`, `HAM_FOLDERS`, `THRESHOLD` (0.9), `DRY_RUN` (1), `POLL_SECONDS` (60), `DATA_DIR` (data),
