@@ -71,7 +71,6 @@ def main(argv: list[str] | None = None) -> None:
         from .web import serve
         return serve()
     if args.command in ("backup", "restore"):
-        from . import backup
         data = Path(os.environ.get("DATA_DIR", "data"))
         if args.command == "backup":
             print(backup.snapshot(data, tag="manuell") or "Keine Sicherung angelegt.")
