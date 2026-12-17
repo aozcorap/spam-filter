@@ -278,6 +278,7 @@ class Engine:
                     fetched += 1
                     meta = _meta(raw, flags)
                     meta["score"] = round(self.clf.score(raw), 3) if name == "inbox" and self.clf.ready else 0.0
+                meta["uid"], meta["uv"] = uid, validity  # damit die Web-App die Mail auch ohne brauchbare Message-ID findet
                 if uid in flagmap:  # gelesen/ungelesen kann sich in Outlook oder am Handy ändern
                     meta["seen"] = "\\Seen" in flagmap[uid]
                 fresh[key] = meta
