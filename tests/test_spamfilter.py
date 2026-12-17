@@ -161,6 +161,17 @@ class WebTests(unittest.TestCase):
     def tearDown(self):
         self.srv.shutdown()
 
+    def test_bilanz_seite(self):
+        import json, time
+        t = int(time.time())
+        rows = [{"ts": t, "action": "would_move", "mid": "a"}, {"ts": t, "action": "learned_spam", "mid": "a"},
+                {"ts": t, "action": "kept", "mid": "b"}, {"ts": t, "action": "learned_spam", "mid": "b"}]
+        (self.d / "decisions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        code, body, _ = self._req("/bilanz", cookie=self.ck)
+        self.assertEqual(code, 200)
+        self.assertIn("Von 2 Spam-Mails hat der Filter 1 erkannt (50 %)", body)
+        self.assertIn("Gesamt", body)
+
     def _req(self, path, data=None, cookie=None):
         import urllib.request, urllib.error
         class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -442,3 +453,27 @@ class AufraeumenTest(unittest.TestCase):
             lines = path.read_text().splitlines()
             self.assertEqual(len(lines), 100)
             self.assertIn('"n": 119', lines[-1])
+
+
+class BilanzTest(unittest.TestCase):
+    def test_zuordnung(self):
+        from spamfilter.stats import bilanz
+        t = 1_700_000_000
+        rows = [
+            {"ts": t, "action": "would_move", "mid": "a"}, {"ts": t + 5, "action": "learned_spam", "mid": "a"},   # erkannt
+            {"ts": t, "action": "kept", "mid": "b"}, {"ts": t + 5, "action": "learned_spam", "mid": "b"},        # durchgerutscht
+            {"ts": t, "action": "would_move", "mid": "c"}, {"ts": t + 5, "action": "learned_ham", "mid": "c"},   # Fehlalarm
+            {"ts": t, "action": "would_move", "mid": "d"},                                                       # offen
+            {"ts": t, "action": "moved", "mid": "e"},                                                            # Automatik, erkannt
+            {"ts": t, "action": "moved", "mid": "f"}, {"ts": t + 5, "action": "rescued", "mid": "f"},            # Fehlalarm
+            {"ts": t, "action": "kept", "mid": "g"},                                                             # normale Mail
+            {"ts": t, "action": "would_move", "mid": "h", "via": "sweep"},                                       # Altbestand: ignoriert
+        ]
+        b = bilanz(rows)
+        self.assertEqual(b["gesamt"], {"erkannt": 2, "durchgerutscht": 1, "fehlalarm": 2, "offen": 1})
+        self.assertEqual(len(b["wochen"]), 1)
+        self.assertIn("2 Fehlalarme", b["text"])
+
+    def test_leer(self):
+        from spamfilter.stats import bilanz
+        self.assertIn("Noch keine Daten", bilanz([])["text"])

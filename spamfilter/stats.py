@@ -1,0 +1,69 @@
+"""Bilanz: wie gut arbeitet der Filter? Rechnet nur aus dem Verlauf (decisions.jsonl)."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone, tzinfo
+
+_FLAG = ("would_move", "moved")
+
+
+def _week_start(ts: float, tz: tzinfo) -> str:
+    d = datetime.fromtimestamp(ts, tz).date()
+    return (d - timedelta(days=d.weekday())).isoformat()
+
+
+def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
+    """Ordnet jede Mail genau einer Gruppe zu und zählt je Woche (Wochenbeginn Montag).
+
+    erkannt         Filter hat sie gemeldet und sie war wirklich Spam (du hast sie bestätigt,
+                    oder sie wurde im Automatikbetrieb verschoben und nicht zurückgeholt)
+    durchgerutscht  du hast sie als Spam markiert, der Filter hatte sie nicht gemeldet
+    fehlalarm       Filter hat sie gemeldet, du hast "kein Spam" gesagt
+    offen           gemeldet, du hast noch nicht entschieden
+    """
+    mails: dict[str, dict] = {}
+    for r in sorted(rows, key=lambda r: r.get("ts", 0)):
+        mid, act = r.get("mid"), r.get("action")
+        if not mid or r.get("via") == "sweep":
+            continue
+        m = mails.setdefault(mid, {"ts": r["ts"], "flag": None, "spam": False, "ham": False})
+        if act in _FLAG and m["flag"] is None:
+            m["flag"] = act
+        elif act == "learned_spam":
+            m["spam"] = True
+        elif act in ("rescued", "learned_ham"):
+            m["ham"] = True
+    per: dict[str, dict] = {}
+    for m in mails.values():
+        if m["flag"] is None and not m["spam"]:
+            continue  # normale Mail, nicht gemeldet, nicht als Spam markiert
+        if m["flag"] and m["ham"]:
+            kind = "fehlalarm"
+        elif m["flag"] and (m["spam"] or m["flag"] == "moved"):
+            kind = "erkannt"
+        elif m["flag"]:
+            kind = "offen"
+        else:
+            kind = "durchgerutscht"
+        w = per.setdefault(_week_start(m["ts"], tz), {"erkannt": 0, "durchgerutscht": 0, "fehlalarm": 0, "offen": 0})
+        w[kind] += 1
+    keys = sorted(per, reverse=True)[:weeks]
+    rows_out = [{"woche": k, **per[k]} for k in keys]
+    total = {c: sum(per[k][c] for k in per) for c in ("erkannt", "durchgerutscht", "fehlalarm", "offen")}
+    return {"wochen": rows_out, "gesamt": total, "text": _text(total)}
+
+
+def _text(t: dict) -> str:
+    spam = t["erkannt"] + t["durchgerutscht"]
+    flagged = t["erkannt"] + t["fehlalarm"]
+    if spam + t["fehlalarm"] == 0:
+        return "Noch keine Daten. Die Bilanz füllt sich, sobald du Mails als Spam markierst oder der Filter etwas meldet."
+    parts = []
+    if spam:
+        parts.append(f"Von {spam} Spam-Mails hat der Filter {t['erkannt']} erkannt ({round(100 * t['erkannt'] / spam)} %).")
+    if flagged:
+        parts.append(f"{t['fehlalarm']} Fehlalarm{'e' if t['fehlalarm'] != 1 else ''} bei {flagged} Meldungen.")
+    else:
+        parts.append("Bisher keine Meldungen entschieden.")
+    if t["offen"]:
+        parts.append(f"{t['offen']} Meldung{'en' if t['offen'] != 1 else ''} noch offen.")
+    return " ".join(parts)

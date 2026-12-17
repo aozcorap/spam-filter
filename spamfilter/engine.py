@@ -316,13 +316,13 @@ class Engine:
                 continue
             if self.cfg.dry_run:
                 stats["would_move"] += 1
-                self._log_decision(action="would_move", mid=mid, frm=frm, subject=subj, score=round(score, 3))
+                self._log_decision(action="would_move", mid=mid, frm=frm, subject=subj, score=round(score, 3), via="sweep")
             else:
                 self.mb.move(self.cfg.inbox, uid, self.cfg.spam_folder)
                 self.clf.train(raw, "spam")
                 self.st.data["moved"][mid] = now
                 stats["moved"] += 1
-                self._log_decision(action="moved", mid=mid, frm=frm, subject=subj, score=round(score, 3))
+                self._log_decision(action="moved", mid=mid, frm=frm, subject=subj, score=round(score, 3), via="sweep")
         self.clf.save()
         self.st.save()
         return stats

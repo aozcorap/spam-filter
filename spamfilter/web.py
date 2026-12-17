@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from . import push as webpush
 from .classifier import Classifier
+from .stats import bilanz
 from .util import is_suspect
 
 STATIC = Path(__file__).parent / "static"
@@ -36,6 +37,7 @@ nav a.on{color:#fff;border-color:#4aa3df}
 main{padding:12px;max-width:640px;margin:auto}
 .chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 4px;border-radius:20px;background:#dde6ef;color:#222;text-decoration:none;font-size:13px}
 .chips a.on{background:#2471a3;color:#fff}.chips a.c-sus.on{background:#c0392b}.chips a.alert{background:#c0392b;color:#fff;font-weight:700;animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{0%,100%{box-shadow:0 0 0 0 #c0392b99}50%{box-shadow:0 0 0 8px #c0392b00;background:#e74c3c}}@media (prefers-reduced-motion:reduce){.chips a.alert{animation:none}}.chips a.c-all.on{background:#1c2733}
+.tb{width:100%;border-collapse:collapse;font-size:14px}.tb th{font-size:12px;color:#555;text-align:right;padding:4px}.tb th:first-child,.tb td:first-child{text-align:left}.tb td{padding:6px 4px;text-align:right;border-top:1px solid #e3e6ea}.tb td.bad{color:#c0392b;font-weight:700}.tb tr.sum td{font-weight:700}
 .stat{font-size:13px;color:#555;margin:2px 0 8px}
 .card{background:#fff;border-radius:10px;padding:12px;margin:8px 0;box-shadow:0 1px 3px #0002}
 .card.sus{border-left:5px solid #c0392b;background:#fdf1ef}.card.unr{border-left:5px solid #2471a3;background:#eaf3fb}
@@ -94,7 +96,7 @@ LABEL = {"moved": "Aussortiert", "would_move": "Spam-Verdacht gemeldet", "rescue
 def page(body: str, tab: str = "", badge: int = 0, refresh: str = "/", title: str = "Spam-Filter") -> bytes:
     def a(href, name, label):
         return f"<a href='{href}' class='{'on' if tab == name else ''}'>{label}</a>"
-    nav = f"<nav>{a('/', 'inbox', 'Posteingang')}{a('/spam', 'spam', 'Spam-Ordner')}{a('/log', 'log', 'Verlauf')}</nav>" if tab else ""
+    nav = f"<nav>{a('/', 'inbox', 'Posteingang')}{a('/spam', 'spam', 'Spam-Ordner')}{a('/bilanz', 'bilanz', 'Bilanz')}{a('/log', 'log', 'Verlauf')}</nav>" if tab else ""
     return (f"<!doctype html><html lang=de><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{escape(title)}</title>"
             "<link rel=icon type=image/png href=/icon-192.png><link rel=manifest href=/manifest.webmanifest><link rel=apple-touch-icon href=/apple-touch-icon.png>"
@@ -263,6 +265,32 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                                             + self._btn("delspam", m["mid"], "Löschen", "del", "", "Diese Mail in den Papierkorb legen?", "In den Papierkorb") + "</div>"))
             self._send(page("".join(body), "spam", len(suspects(v)), "/spam"))
 
+        def _view_bilanz(self):
+            v = read_json(view_path, {})
+            path = data / "decisions.jsonl"
+            rows = []
+            if path.exists():
+                for line in path.read_text().splitlines():
+                    try:
+                        rows.append(json.loads(line))
+                    except ValueError:
+                        continue
+            b = bilanz(rows, TZ)
+            t = b["gesamt"]
+            body = [f"<div class=card><div class=subj>{escape(b['text'])}</div>"
+                    "<div class=s>Erkannt: Filter hat gemeldet und es war Spam. Durchgerutscht: du hast es als Spam markiert, "
+                    "der Filter nicht. Fehlalarm: gemeldet, aber du sagtest 'Kein Spam'. Offen: noch nicht entschieden.</div></div>"]
+            if t["fehlalarm"] or t["durchgerutscht"] or t["erkannt"] or t["offen"]:
+                body.append("<div class=card><table class=tb><tr><th>Woche ab</th><th>Erkannt</th><th>Durch&shy;gerutscht</th>"
+                            "<th>Fehl&shy;alarm</th><th>Offen</th></tr>")
+                for w in b["wochen"]:
+                    d = datetime.fromisoformat(w["woche"]).strftime("%d.%m.")
+                    body.append(f"<tr><td>{d}</td><td>{w['erkannt']}</td><td>{w['durchgerutscht']}</td>"
+                                f"<td class='{'bad' if w['fehlalarm'] else ''}'>{w['fehlalarm']}</td><td>{w['offen']}</td></tr>")
+                body.append(f"<tr class=sum><td>Gesamt</td><td>{t['erkannt']}</td><td>{t['durchgerutscht']}</td>"
+                            f"<td>{t['fehlalarm']}</td><td>{t['offen']}</td></tr></table></div>")
+            self._send(page("".join(body), "bilanz", len(suspects(v)) if v else 0, "/bilanz"))
+
         def _view_log(self):
             v = read_json(view_path, {})
             rows = read_decisions(data / "decisions.jsonl")
@@ -295,6 +323,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             msg = q.get("m", [""])[0]
             if u.path == "/spam":
                 return self._view_spam(msg)
+            if u.path == "/bilanz":
+                return self._view_bilanz()
             if u.path == "/log":
                 return self._view_log()
             self._view_inbox(msg, q.get("f", [""])[0] if q.get("f", [""])[0] in ("sus", "all") else "")
