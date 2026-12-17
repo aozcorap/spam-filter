@@ -477,3 +477,11 @@ class BilanzTest(unittest.TestCase):
     def test_leer(self):
         from spamfilter.stats import bilanz
         self.assertIn("Noch keine Daten", bilanz([])["text"])
+
+    def test_altbestand_pruefung_ohne_kennzeichnung_zaehlt_nicht(self):
+        from spamfilter.stats import bilanz
+        t = 1_700_000_000
+        rows = [{"ts": t + i % 30, "action": "would_move", "mid": f"s{i}"} for i in range(12)]
+        rows += [{"ts": t + 99999, "action": "would_move", "mid": "echt"}]
+        b = bilanz(rows)
+        self.assertEqual(b["gesamt"]["offen"], 1)
