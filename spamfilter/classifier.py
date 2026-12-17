@@ -62,6 +62,9 @@ def tokenize(raw: bytes) -> set[str]:
     return tokens
 
 
+MAX_TOKENS = 60000  # Obergrenze fürs Wörterbuch, darüber wird Seltenes aussortiert
+
+
 class Classifier:
     def __init__(self, path: Path | None = None):
         self.path = path
@@ -72,9 +75,21 @@ class Classifier:
             self.docs = data["docs"]
             self.counts = {k: Counter(v) for k, v in data["counts"].items()}
 
+    def prune(self, limit: int = MAX_TOKENS) -> int:
+        """Wirft die seltensten Wörter raus, wenn das Wörterbuch zu groß wird. Gibt die Anzahl zurück."""
+        total = {t: self.counts["spam"].get(t, 0) + self.counts["ham"].get(t, 0)
+                 for t in set(self.counts["spam"]) | set(self.counts["ham"])}
+        if len(total) <= limit:
+            return 0
+        keep = set(sorted(total, key=total.get, reverse=True)[:limit])
+        for label in self.counts:
+            self.counts[label] = Counter({t: c for t, c in self.counts[label].items() if t in keep})
+        return len(total) - len(keep)
+
     def save(self) -> None:
         if not self.path:
             return
+        self.prune()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"docs": self.docs, "counts": self.counts}))
