@@ -73,3 +73,16 @@ class Mailbox:
         typ, data = self.conn.uid("SEARCH", None, "HEADER", "Message-ID", f'"{mid}"')
         uids = data[0].split() if typ == "OK" and data and data[0] else []
         return int(uids[-1]) if uids else None
+
+    def trash_folder(self, default: str = "Trash") -> str:
+        """Name des Papierkorb-Ordners (laut Server), sonst `default`."""
+        try:
+            typ, data = self.conn.list()
+            for raw in data or []:
+                line = raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)
+                m = re.match(r'\((?P<flags>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+(?:"(?P<q>(?:[^"\\]|\\.)*)"|(?P<u>\S+))$', line)
+                if m and "\\trash" in m.group("flags").lower():
+                    return m.group("q") or m.group("u")
+        except Exception:
+            pass
+        return default

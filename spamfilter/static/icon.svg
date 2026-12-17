@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34495e"/><stop offset="1" stop-color="#1a2430"/></linearGradient></defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- Anzug -->
+  <path d="M70 512 C70 396 160 346 256 346 C352 346 442 396 442 512 Z" fill="#0d1218"/>
+  <path d="M214 348 L256 428 L176 404 Z" fill="#1b252f"/><path d="M298 348 L256 428 L336 404 Z" fill="#1b252f"/>
+  <polygon points="222,348 290,348 256,424" fill="#f2f4f7"/>
+  <polygon points="247,380 265,380 272,470 256,490 240,470" fill="#c0392b"/>
+  <!-- Hals + Kopf -->
+  <rect x="234" y="312" width="44" height="48" rx="10" fill="#d49b80"/>
+  <ellipse cx="184" cy="252" rx="12" ry="22" fill="#d9a58a"/><ellipse cx="328" cy="252" rx="12" ry="22" fill="#d9a58a"/>
+  <ellipse cx="256" cy="244" rx="74" ry="86" fill="#e6b399"/>
+  <path d="M178 228 C166 106 346 106 334 228 C308 192 204 192 178 228 Z" fill="#17181a"/>
+  <!-- Sonnenbrille -->
+  <rect x="198" y="230" width="56" height="38" rx="12" fill="#07090b"/><rect x="258" y="230" width="56" height="38" rx="12" fill="#07090b"/>
+  <rect x="250" y="240" width="12" height="7" fill="#07090b"/><rect x="182" y="238" width="20" height="6" fill="#07090b"/><rect x="310" y="238" width="20" height="6" fill="#07090b"/>
+  <path d="M208 240 L226 240" stroke="#5d6b78" stroke-width="4" stroke-linecap="round"/><path d="M268 240 L286 240" stroke="#5d6b78" stroke-width="4" stroke-linecap="round"/>
+  <!-- Mund streng -->
+  <path d="M232 304 Q256 310 280 304" stroke="#8a4f3c" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <!-- Knopf im Ohr mit Kabel -->
+  <circle cx="330" cy="262" r="6" fill="#aab4be"/>
+  <path d="M334 266 C362 290 356 326 330 346" stroke="#aab4be" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="1 9"/>
+  <!-- E-Mail-Symbol unten rechts -->
+  <circle cx="404" cy="410" r="82" fill="#ffffff" stroke="#1a2430" stroke-width="10"/>
+  <rect x="360" y="376" width="88" height="66" rx="10" fill="#2471a3"/>
+  <polyline points="360,388 404,422 448,388" stroke="#ffffff" stroke-width="7" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

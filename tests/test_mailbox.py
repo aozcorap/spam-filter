@@ -13,6 +13,7 @@ class FakeIMAP:
         self.log = []
 
     def login(self, u, p): return "OK", [b"ok"]
+    def list(self): return "OK", [b'(\\HasNoChildren) "/" "INBOX"', b'(\\HasNoChildren \\Trash) "/" "Gel\xc3\xb6schte Elemente"']
     def capability(self): return "OK", [self.caps]
     def select(self, folder): self.log.append(("select", folder)); return "OK", [b"3"]
     def response(self, name): return name, [b"4242"]
@@ -62,6 +63,9 @@ class MailboxTests(unittest.TestCase):
         fetches = [e for e in mb.conn.log if e[0] == "FETCH"]
         self.assertIn("<0.250000>", fetches[0][2])
         self.assertEqual(len([e for e in mb.conn.log if e == ("select", '"INBOX"')]), 1)
+
+    def test_trash_folder_from_special_use(self):
+        self.assertEqual(mailbox().trash_folder(), "Gelöschte Elemente")
 
     def test_find_by_mid(self):
         self.assertEqual(mailbox().find_by_mid("Spam", "<1@x>"), 9)

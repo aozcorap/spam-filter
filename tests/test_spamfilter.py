@@ -146,6 +146,7 @@ class WebTests(unittest.TestCase):
         class MB:
             def find_by_mid(s, f, mid): return 7
             def move(s, f, uid, dest): outer.calls.append((f, uid, dest))
+            def trash_folder(s, default="Trash"): return "Papierkorb"
             def close(s): pass
 
         h = make_handler("geheimgeheimgeheim", self.d, MB, "Spam", "INBOX")
@@ -183,10 +184,41 @@ class WebTests(unittest.TestCase):
     def test_inbox_shows_suspects_and_rest_escaped(self):
         code, body, _ = self._req("/", cookie=self.ck)
         self.assertIn("Spam-Verdacht (1)", body)
+        self.assertIn("Alle (2)", body)
+        self.assertIn("data-badge=1", body)
         self.assertIn("&lt;script&gt;Gewinn", body)
         self.assertNotIn("<script>Gewinn", body)
         self.assertIn("Projekt", body)
+
+    def test_filter_shows_only_suspects_with_bulk_button(self):
+        _, body, _ = self._req("/?f=sus", cookie=self.ck)
         self.assertIn("Alle 1 in den Spam-Ordner verschieben", body)
+        self.assertNotIn("Projekt", body)
+
+    def test_delete_goes_to_trash_folder(self):
+        code, _, _ = self._req("/act", b"op=del&mid=%3Cc%40d%3E", cookie=self.ck)
+        self.assertEqual(code, 303)
+        self.assertEqual(self.calls, [("INBOX", 7, "Papierkorb")])
+        _, body, _ = self._req("/", cookie=self.ck)
+        self.assertNotIn("Projekt", body)
+
+    def test_inbox_is_newest_first(self):
+        import json
+        v = json.loads((self.d / "view.json").read_text())
+        v["inbox"][1]["ts"] += 5000  # 'Projekt' jetzt neuer als die Spam-Mail
+        (self.d / "view.json").write_text(json.dumps(v))
+        _, body, _ = self._req("/", cookie=self.ck)
+        self.assertLess(body.index("Projekt"), body.index("Gewinn"))
+
+    def test_app_files_are_public(self):
+        code, body, h = self._req("/manifest.webmanifest")
+        self.assertEqual(code, 200)
+        self.assertIn("standalone", body)
+        import urllib.request
+        for path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/sw.js"):
+            with urllib.request.urlopen(self.base + path) as r:
+                self.assertEqual(r.status, 200, path)
+                self.assertGreater(len(r.read()), 50, path)
 
     def test_mark_spam_moves_mail(self):
         code, _, _ = self._req("/act", b"op=spam&mid=%3Cc%40d%3E", cookie=self.ck)
@@ -199,7 +231,7 @@ class WebTests(unittest.TestCase):
         self._req("/act", b"op=bulk&mid=", cookie=self.ck)
         self.assertEqual(self.calls, [("INBOX", 7, "Spam")])
         _, body, _ = self._req("/", cookie=self.ck)
-        self.assertNotIn("Spam-Verdacht", body)
+        self.assertIn("Spam-Verdacht (0)", body)
         self.assertIn("Projekt", body)
 
     def test_not_spam_writes_feedback_and_hides_suspect(self):
@@ -207,7 +239,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertIn('"label": "ham"', (self.d / "feedback.jsonl").read_text())
         _, body, _ = self._req("/", cookie=self.ck)
-        self.assertNotIn("Spam-Verdacht (", body)
+        self.assertIn("Spam-Verdacht (0)", body)
 
     def test_back_from_spam_folder(self):
         _, body, _ = self._req("/spam", cookie=self.ck)
