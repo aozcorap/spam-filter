@@ -146,7 +146,9 @@ class WebTests(unittest.TestCase):
         outer = self
 
         class MB:
-            def find_by_mid(s, f, mid): return 7
+            def find_by_mid(s, f, mid): return None if mid.startswith("h:") else 7
+            def uidvalidity(s, f): return 5
+            def list_uids(s, f, min_uid=1): return [u for u in (42, 43) if u >= min_uid]
             def move(s, f, uid, dest): outer.calls.append((f, uid, dest))
             def trash_folder(s, default="Trash"): return "Papierkorb"
             def close(s): pass
@@ -160,6 +162,15 @@ class WebTests(unittest.TestCase):
 
     def tearDown(self):
         self.srv.shutdown()
+
+    def test_spam_ohne_brauchbare_message_id_wird_ueber_uid_verschoben(self):
+        import json
+        v = json.loads((self.d / "view.json").read_text())
+        v["inbox"].append({"mid": "h:abc", "from": "x@y.top", "subject": "Ohne ID", "ts": 5, "seen": False,
+                           "score": 0.99, "uid": 42, "uv": 5})
+        (self.d / "view.json").write_text(json.dumps(v))
+        code, body, _ = self._req("/act", b"op=spam&mid=h%3Aabc&f=", cookie=self.ck)
+        self.assertIn(("INBOX", 42, "Spam"), self.calls)
 
     def test_bilanz_seite(self):
         import json, time

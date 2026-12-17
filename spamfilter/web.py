@@ -344,9 +344,19 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                             return "Gemerkt: Absender wird nicht mehr aussortiert."
                     return "Mail nicht gefunden."
                 mb = mailbox_factory()
+
+                def locate(folder: str, key: str):
+                    """UID der Mail: erst über die Message-ID, sonst über die gemerkte UID (Spam hat oft keine brauchbare ID)."""
+                    entry = next((m for m in v.get(key, []) if m["mid"] == mid), None)
+                    uid = None if mid.startswith("h:") else mb.find_by_mid(folder, mid)
+                    if uid is None and entry and entry.get("uid") and entry.get("uv") == mb.uidvalidity(folder):
+                        if mb.list_uids(folder, entry["uid"])[:1] == [entry["uid"]]:
+                            uid = entry["uid"]
+                    return uid
+
                 try:
                     if op == "spam":
-                        uid = mb.find_by_mid(inbox, mid)
+                        uid = locate(inbox, "inbox")
                         if uid is None:
                             return "Mail nicht mehr im Posteingang gefunden."
                         mb.move(inbox, uid, spam_folder)
@@ -355,7 +365,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                         return "In den Spam-Ordner verschoben. Der Filter lernt daraus."
                     if op in ("del", "delspam"):
                         src, key = (inbox, "inbox") if op == "del" else (spam_folder, "spam")
-                        uid = mb.find_by_mid(src, mid)
+                        uid = locate(src, key)
                         if uid is None:
                             return "Mail nicht gefunden."
                         mb.move(src, uid, mb.trash_folder(trash_default))
@@ -363,7 +373,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                         save_view(v)
                         return "In den Papierkorb verschoben."
                     if op == "back":
-                        uid = mb.find_by_mid(spam_folder, mid)
+                        uid = locate(spam_folder, "spam")
                         if uid is None:
                             return "Mail nicht mehr im Spam-Ordner gefunden."
                         mb.move(spam_folder, uid, inbox)
@@ -381,7 +391,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                         batch = suspects(v)[:100]
                         n = 0
                         for m in batch:
-                            uid = mb.find_by_mid(inbox, m["mid"])
+                            mid = m["mid"]
+                            uid = locate(inbox, "inbox")
                             if uid is not None:
                                 mb.move(inbox, uid, spam_folder)
                                 n += 1
