@@ -50,6 +50,7 @@ Jeder Push auf `main` (außer reine README- oder Test-Änderungen) deployt autom
 | `train` | Einmal lernen aus Spam-Ordner und Posteingang. Stoppt vorher den Filter. |
 | `sweep` | Einmal alle vorhandenen Posteingangs-Mails prüfen (trocken, mit `live` wirklich verschieben). |
 | `nginx` | Web-Adresse einrichten (nginx-Block plus Zertifikat). Nur einmal nötig. |
+| `status` | Zeigt nur an: Sicherungen, Dateien im Datenordner, laufende Container, freier Platz. Startet nichts neu. |
 | `restore` | Neueste Sicherung des Lernstands zurückspielen. |
 
 Nur `deploy` setzt die Betriebsart neu. Alle anderen Aktionen behalten sie bei.
