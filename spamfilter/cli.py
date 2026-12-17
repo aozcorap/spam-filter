@@ -49,7 +49,7 @@ def _build() -> tuple[Engine, Mailbox, Settings]:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="spamfilter")
-    p.add_argument("command", choices=["train", "once", "run", "web"])
+    p.add_argument("command", choices=["train", "once", "run", "web", "sweep"])
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     if args.command == "web":
@@ -67,6 +67,8 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "train":
             ham = [f for f in os.environ.get("HAM_FOLDERS", cfg.inbox).split(",") if f]
             print(eng.bootstrap(ham))
+        elif args.command == "sweep":
+            print(eng.sweep())
         elif args.command == "once":
             print(eng.run_once())
         else:

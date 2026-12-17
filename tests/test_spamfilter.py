@@ -185,3 +185,30 @@ class WebTests(unittest.TestCase):
         code, _, _ = self._req("/rescue", b"mid=%3Ca%40b%3E", cookie=ck)
         self.assertEqual(code, 303)
         self.assertEqual(self.calls, [("Spam", 7, "INBOX")])
+
+
+class SweepTests(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.mb = FakeMailbox()
+        for m in SPAM: self.mb.add("Spam", m)
+        for m in HAM: self.mb.add("INBOX", m)
+
+    def _eng(self, dry):
+        return Engine(self.mb, Classifier(self.d / "m.json"), State.load(self.d / "s.json"),
+                      Settings(dry_run=dry), self.d / "d.jsonl")
+
+    def test_sweep_dry_then_live(self):
+        eng = self._eng(True)
+        eng.bootstrap(["INBOX"])
+        self.mb.add("INBOX", mail("x@alt.top", "Kredit Gewinn sofort", "Gratis Kredit klicken Casino günstig", "old1"))
+        eng.baseline()  # Altbestand: der normale Durchlauf ignoriert ihn
+        self.assertEqual(eng.run_once()["checked"], 0)
+        st = self._eng(True).sweep()
+        self.assertEqual((st["would_move"], st["moved"]), (1, 0))
+        self.assertEqual(len(self.mb.f["INBOX"]), 41)
+        st = self._eng(False).sweep()
+        self.assertEqual(st["moved"], 1)
+        self.assertEqual(len(self.mb.f["INBOX"]), 40)
+
+

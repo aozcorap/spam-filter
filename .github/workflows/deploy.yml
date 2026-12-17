@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "deploy = ausrollen, train = einmalig lernen, nginx = Web-Adresse einrichten (einmalig)"
+        description: "deploy = ausrollen, train = einmalig lernen, sweep = vorhandene Mails im Posteingang prüfen, nginx = Web-Adresse einrichten (einmalig)"
         type: choice
-        options: [deploy, train, nginx]
+        options: [deploy, train, sweep, nginx]
         default: deploy
       live:
         description: "true = Mails wirklich verschieben, false = nur Trockenlauf"
@@ -82,7 +82,8 @@ jobs:
             [ -n "$NTFY_URL" ] && echo "NTFY_URL='$NTFY_URL'"
             echo "DRY_RUN=$DRY"
           } | ssh srv "umask 077; cat > $DIR/.env.new"
-          if [ "${{ github.event_name }}" = push ]; then
+          # DRY_RUN nur bei der Aktion "deploy" neu setzen, sonst die bestehende Einstellung behalten
+          if [ "${{ github.event_name }}" = push ] || [ "${{ inputs.action }}" != deploy ]; then
             ssh srv "cd $DIR && grep -v '^DRY_RUN=' .env.new > .env.tmp && { grep '^DRY_RUN=' .env 2>/dev/null || echo DRY_RUN=1; } >> .env.tmp && mv .env.tmp .env && rm -f .env.new"
           else
             ssh srv "cd $DIR && mv .env.new .env"
@@ -118,6 +119,12 @@ jobs:
           systemctl reload nginx
           certbot --nginx -d $DOMAIN --non-interactive --agree-tos $EMAILARG
           REMOTE
+
+      - name: Posteingang prüfen (einmalig)
+        if: inputs.action == 'sweep'
+        run: |
+          DRYVAL=1; [ "${{ inputs.live }}" = "true" ] && DRYVAL=0
+          ssh srv "cd $DIR && docker compose build && docker compose stop spamfilter && docker compose run --rm -e DRY_RUN=$DRYVAL train python -m spamfilter sweep"
 
       - name: Starten
         if: inputs.action != 'nginx'
