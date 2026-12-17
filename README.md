@@ -18,3 +18,7 @@ Standard ist der Trockenlauf: `data/decisions.jsonl` zeigt, was verschoben würd
 `python -m spamfilter web` (Port 8080, Zugangscode `WEB_TOKEN`, mind. 16 Zeichen). Zeigt Aussortiertes und holt Fehlgriffe mit "Doch kein Spam" zurück.
 Erreichbar unter `https://spam.204-168-249-66.sslip.io`, nachdem der Workflow einmal mit Aktion `nginx` gelaufen ist.
 Zusätzliches Secret dafür: `WEB_TOKEN`.
+
+## Betriebsart
+- `DRY_RUN=1` (Standard im Workflow mit `live` aus): **nur markieren.** Der Filter verschiebt nichts, meldet Spam-Verdacht in der Web-Oberfläche (Zahl am App-Symbol, Benachrichtigung). Entscheiden tust du per Knopf.
+- `DRY_RUN=0` (Workflow `deploy` mit `live` an): neuer Spam wird automatisch in den Spam-Ordner verschoben.

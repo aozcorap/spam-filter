@@ -74,7 +74,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch
 const t0=Date.now();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-t0>30000)location.reload()});
 </script>"""
 
-LABEL = {"moved": "Aussortiert", "would_move": "Wäre aussortiert", "rescued": "Zurückgeholt",
+LABEL = {"moved": "Aussortiert", "would_move": "Spam-Verdacht gemeldet", "rescued": "Zurückgeholt",
          "learned_spam": "Als Spam gelernt", "learned_ham": "Als normal gelernt", "kept": "Behalten"}
 
 
