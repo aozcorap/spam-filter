@@ -28,17 +28,17 @@ MANIFEST = json.dumps({
     "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
               {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}]})
 
-CSS = """*{box-sizing:border-box}body{font:16px/1.4 system-ui,-apple-system,sans-serif;margin:0;background:#f4f4f6;color:#111}
-header{background:#1c2733;color:#fff;padding:14px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center;padding-top:max(14px,env(safe-area-inset-top))}
+CSS = """*{box-sizing:border-box}body{font:16px/1.4 system-ui,-apple-system,sans-serif;margin:0;background:#eef3f8;color:#111}
+header{background:linear-gradient(135deg,#1c2733,#2b5f8a);color:#fff;padding:14px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center;padding-top:max(14px,env(safe-area-inset-top))}
 header a{color:#fff;text-decoration:none;font-size:22px;padding:0 6px}
 nav{display:flex;background:#1c2733}nav a{flex:1;text-align:center;padding:10px 4px;color:#b8c2cc;text-decoration:none;font-size:15px;border-bottom:3px solid transparent}
 nav a.on{color:#fff;border-color:#4aa3df}
 main{padding:12px;max-width:640px;margin:auto}
-.chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 4px;border-radius:20px;background:#e3e6ea;color:#222;text-decoration:none;font-size:13px}
-.chips a.on{background:#1c2733;color:#fff}
+.chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 4px;border-radius:20px;background:#dde6ef;color:#222;text-decoration:none;font-size:13px}
+.chips a.on{background:#2471a3;color:#fff}.chips a.c-sus.on{background:#c0392b}.chips a.c-all.on{background:#1c2733}
 .stat{font-size:13px;color:#555;margin:2px 0 8px}
 .card{background:#fff;border-radius:10px;padding:12px;margin:8px 0;box-shadow:0 1px 3px #0002}
-.card.sus{border-left:5px solid #c0392b}
+.card.sus{border-left:5px solid #c0392b;background:#fdf1ef}.card.unr{border-left:5px solid #2471a3;background:#eaf3fb}
 .s{color:#555;font-size:13px;word-break:break-word}.subj{font-weight:600;word-break:break-word}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#2471a3;margin-right:6px}
 .row{display:flex;gap:8px;margin-top:8px}.row form{flex:1;margin:0}
@@ -61,6 +61,7 @@ document.addEventListener('submit',e=>{const f=e.target;if(f.dataset&&f.dataset.
 document.getElementById('mno').onclick=()=>{md.classList.remove('on');pend=null};
 md.onclick=e=>{if(e.target===md){md.classList.remove('on');pend=null}};
 document.getElementById('myes').onclick=()=>{if(pend){pend.dataset.ok=1;md.classList.remove('on');pend.submit()}};
+try{if(matchMedia('(display-mode: standalone)').matches&&innerWidth>900){window.resizeTo(460,820)}}catch(e){}
 const n=Number(document.body.dataset.badge||0);
 try{n>0?navigator.setAppBadge&&navigator.setAppBadge(n):navigator.clearAppBadge&&navigator.clearAppBadge()}catch(e){}
 if(n>0)document.title='('+n+') Spam-Filter';
@@ -194,7 +195,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
         def _mail_card(self, m: dict, buttons: str, sus: bool = False) -> str:
             dot = "" if m.get("seen") else "<span class=dot></span>"
             badge = f"<span class=badge>Spam-Verdacht {int(m.get('score', 0) * 100)} %</span>" if sus else ""
-            return (f"<div class='card{' sus' if sus else ''}'><div class=subj>{dot}{escape(m['subject'] or '(kein Betreff)')}</div>"
+            cls = " sus" if sus else ("" if m.get("seen") else " unr")
+            return (f"<div class='card{cls}'><div class=subj>{dot}{escape(m['subject'] or '(kein Betreff)')}</div>"
                     f"<div class=s>{escape(m['from'])}</div><div class=s>{_fmt(m['ts'])}{badge}</div>{buttons}</div>")
 
         def _status(self, v: dict) -> str:
@@ -225,8 +227,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             body.append("<div class=card id=pushbox style='display:none'></div>")
             on = lambda k: "on" if flt == k else ""
             body.append(f"<div class=chips><a href='/' class='{on('')}'>Ungelesen ({len(unread)})</a>"
-                        f"<a href='/?f=sus' class='{on('sus')}'>Spam-Verdacht ({len(sus)})</a>"
-                        f"<a href='/?f=all' class='{on('all')}'>Alle ({len(mails)})</a></div>")
+                        f"<a href='/?f=sus' class='c-sus {on('sus')}'>Spam-Verdacht ({len(sus)})</a>"
+                        f"<a href='/?f=all' class='c-all {on('all')}'>Alle ({len(mails)})</a></div>")
             if flt == "sus" and sus:
                 body.append("<div class=card>" + self._btn("bulk", "", f"Alle {len(sus)} in den Spam-Ordner verschieben",
                                                            "red", "sus", f"Alle {len(sus)} Verdachts-Mails in den Spam-Ordner verschieben?",
