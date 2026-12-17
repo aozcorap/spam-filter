@@ -32,8 +32,10 @@ MANIFEST = json.dumps({
 CSS = """*{box-sizing:border-box}body{font:16px/1.4 system-ui,-apple-system,sans-serif;margin:0;background:#eef3f8;color:#111}
 header{background:linear-gradient(135deg,#1c2733,#2b5f8a);color:#fff;padding:14px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center;padding-top:max(14px,env(safe-area-inset-top))}
 header a{color:#fff;text-decoration:none;font-size:22px;padding:0 6px}
-nav{display:flex;background:#1c2733}nav a{flex:1;text-align:center;padding:10px 4px;color:#b8c2cc;text-decoration:none;font-size:15px;border-bottom:3px solid transparent}
-nav a.on{color:#fff;border-color:#4aa3df}
+nav{display:flex;gap:6px;padding:8px 8px 10px;background:linear-gradient(180deg,#2b5f8a,#1c2733)}
+nav a{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 2px 6px;border-radius:12px;color:#c9d6e2;text-decoration:none;font-size:12.5px;white-space:nowrap}
+nav a i{font-style:normal;font-size:19px;line-height:1.1}
+nav a.on{background:#fff;color:#1c2733;font-weight:700;box-shadow:0 2px 6px #0004}
 main{padding:12px;max-width:640px;margin:auto}
 .chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 4px;border-radius:20px;background:#dde6ef;color:#222;text-decoration:none;font-size:13px}
 .chips a.on{background:#2471a3;color:#fff}.chips a.c-sus.on{background:#c0392b}.chips a.alert{background:#c0392b;color:#fff;font-weight:700;animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{0%,100%{box-shadow:0 0 0 0 #c0392b99}50%{box-shadow:0 0 0 8px #c0392b00;background:#e74c3c}}@media (prefers-reduced-motion:reduce){.chips a.alert{animation:none}}.chips a.c-all.on{background:#1c2733}
@@ -94,9 +96,9 @@ LABEL = {"moved": "Aussortiert", "would_move": "Spam-Verdacht gemeldet", "rescue
 
 
 def page(body: str, tab: str = "", badge: int = 0, refresh: str = "/", title: str = "Spam-Filter") -> bytes:
-    def a(href, name, label):
-        return f"<a href='{href}' class='{'on' if tab == name else ''}'>{label}</a>"
-    nav = f"<nav>{a('/', 'inbox', 'Posteingang')}{a('/spam', 'spam', 'Spam-Ordner')}{a('/bilanz', 'bilanz', 'Bilanz')}{a('/log', 'log', 'Verlauf')}</nav>" if tab else ""
+    def a(href, name, label, icon):
+        return f"<a href='{href}' class='{'on' if tab == name else ''}'><i>{icon}</i>{label}</a>"
+    nav = f"<nav>{a('/', 'inbox', 'Posteingang', '&#128229;')}{a('/spam', 'spam', 'Spam', '&#128683;')}{a('/bilanz', 'bilanz', 'Bilanz', '&#128202;')}{a('/log', 'log', 'Verlauf', '&#128337;')}</nav>" if tab else ""
     return (f"<!doctype html><html lang=de><meta charset=utf-8>"
             f"<meta name=viewport content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{escape(title)}</title>"
             "<link rel=icon type=image/png href=/icon-192.png><link rel=manifest href=/manifest.webmanifest><link rel=apple-touch-icon href=/apple-touch-icon.png>"
