@@ -19,6 +19,7 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
                     oder sie wurde im Automatikbetrieb verschoben und nicht zurückgeholt)
     durchgerutscht  du hast sie als Spam markiert, der Filter hatte sie nicht gemeldet
     fehlalarm       Filter hat sie gemeldet, du hast "kein Spam" gesagt
+    geloescht       gemeldet und von dir in der Web-App gelöscht (neutral, z. B. uninteressanter Newsletter)
     offen           gemeldet, du hast noch nicht entschieden
     """
     mails: dict[str, dict] = {}
@@ -35,7 +36,7 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
             continue
         if act in _FLAG and per_min.get(r["ts"] // 60, 0) >= BURST:
             continue
-        m = mails.setdefault(mid, {"ts": r["ts"], "flag": None, "spam": False, "ham": False})
+        m = mails.setdefault(mid, {"ts": r["ts"], "flag": None, "spam": False, "ham": False, "deleted": False})
         if act in _FLAG and m["flag"] is None:
             m["flag"] = act
             m["frm"], m["subject"] = r.get("frm", ""), r.get("subject", "")
@@ -43,6 +44,8 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
             m["spam"] = True
         elif act in ("rescued", "learned_ham"):
             m["ham"] = True
+        elif act == "deleted":
+            m["deleted"] = True
     per: dict[str, dict] = {}
     offen: list[dict] = []
     for mid, m in mails.items():
@@ -52,17 +55,19 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
             kind = "fehlalarm"
         elif m["flag"] and (m["spam"] or m["flag"] == "moved"):
             kind = "erkannt"
+        elif m["flag"] and m["deleted"]:
+            kind = "geloescht"
         elif m["flag"]:
             kind = "offen"
         else:
             kind = "durchgerutscht"
         if kind == "offen":
             offen.append({"mid": mid, "ts": m["ts"], "frm": m.get("frm", ""), "subject": m.get("subject", "")})
-        w = per.setdefault(_week_start(m["ts"], tz), {"erkannt": 0, "durchgerutscht": 0, "fehlalarm": 0, "offen": 0})
+        w = per.setdefault(_week_start(m["ts"], tz), {"erkannt": 0, "durchgerutscht": 0, "fehlalarm": 0, "geloescht": 0, "offen": 0})
         w[kind] += 1
     keys = sorted(per, reverse=True)[:weeks]
     rows_out = [{"woche": k, **per[k]} for k in keys]
-    total = {c: sum(per[k][c] for k in per) for c in ("erkannt", "durchgerutscht", "fehlalarm", "offen")}
+    total = {c: sum(per[k][c] for k in per) for c in ("erkannt", "durchgerutscht", "fehlalarm", "geloescht", "offen")}
     offen.sort(key=lambda o: o["ts"], reverse=True)
     return {"wochen": rows_out, "gesamt": total, "text": _text(total), "offen": offen}
 
@@ -70,6 +75,7 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
 def _text(t: dict) -> str:
     spam = t["erkannt"] + t["durchgerutscht"]
     flagged = t["erkannt"] + t["fehlalarm"]
+    weg = t["geloescht"]
     if spam + t["fehlalarm"] == 0:
         return "Noch keine Daten. Die Bilanz füllt sich, sobald du Mails als Spam markierst oder der Filter etwas meldet."
     parts = []
@@ -79,6 +85,8 @@ def _text(t: dict) -> str:
         parts.append(f"{t['fehlalarm']} Fehlalarm{'e' if t['fehlalarm'] != 1 else ''} bei {flagged} Meldungen.")
     else:
         parts.append("Bisher keine Meldungen entschieden.")
+    if weg:
+        parts.append(f"{weg} gemeldete Mail{'s' if weg != 1 else ''} hast du gelöscht (zählt weder als Spam noch als Fehler).")
     if t["offen"]:
         parts.append(f"{t['offen']} Meldung{'en' if t['offen'] != 1 else ''} noch offen.")
     return " ".join(parts)
