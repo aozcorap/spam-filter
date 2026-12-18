@@ -291,6 +291,14 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                                 f"<td class='{'bad' if w['fehlalarm'] else ''}'>{w['fehlalarm']}</td><td>{w['offen']}</td></tr>")
                 body.append(f"<tr class=sum><td>Gesamt</td><td>{t['erkannt']}</td><td>{t['durchgerutscht']}</td>"
                             f"<td>{t['fehlalarm']}</td><td>{t['offen']}</td></tr></table></div>")
+            if b["offen"]:
+                in_inbox = {m["mid"] for m in v.get("inbox", [])}
+                body.append("<div class=stat>Offen: gemeldet, aber nicht entschieden</div>")
+                for o in b["offen"][:30]:
+                    hint = ("Noch im Posteingang. Bitte entscheiden." if o["mid"] in in_inbox
+                            else "Nicht mehr im Posteingang (gelöscht oder verschoben).")
+                    body.append(f"<div class=card><div class=subj>{escape(o['subject'] or '(kein Betreff)')}</div>"
+                                f"<div class=s>{escape(o['frm'])}</div><div class=s>{_fmt(o['ts'])} · {hint}</div></div>")
             self._send(page("".join(body), "bilanz", len(suspects(v)) if v else 0, "/bilanz"))
 
         def _view_log(self):

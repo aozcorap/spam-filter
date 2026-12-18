@@ -38,12 +38,14 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
         m = mails.setdefault(mid, {"ts": r["ts"], "flag": None, "spam": False, "ham": False})
         if act in _FLAG and m["flag"] is None:
             m["flag"] = act
+            m["frm"], m["subject"] = r.get("frm", ""), r.get("subject", "")
         elif act == "learned_spam":
             m["spam"] = True
         elif act in ("rescued", "learned_ham"):
             m["ham"] = True
     per: dict[str, dict] = {}
-    for m in mails.values():
+    offen: list[dict] = []
+    for mid, m in mails.items():
         if m["flag"] is None and not m["spam"]:
             continue  # normale Mail, nicht gemeldet, nicht als Spam markiert
         if m["flag"] and m["ham"]:
@@ -54,12 +56,15 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
             kind = "offen"
         else:
             kind = "durchgerutscht"
+        if kind == "offen":
+            offen.append({"mid": mid, "ts": m["ts"], "frm": m.get("frm", ""), "subject": m.get("subject", "")})
         w = per.setdefault(_week_start(m["ts"], tz), {"erkannt": 0, "durchgerutscht": 0, "fehlalarm": 0, "offen": 0})
         w[kind] += 1
     keys = sorted(per, reverse=True)[:weeks]
     rows_out = [{"woche": k, **per[k]} for k in keys]
     total = {c: sum(per[k][c] for k in per) for c in ("erkannt", "durchgerutscht", "fehlalarm", "offen")}
-    return {"wochen": rows_out, "gesamt": total, "text": _text(total)}
+    offen.sort(key=lambda o: o["ts"], reverse=True)
+    return {"wochen": rows_out, "gesamt": total, "text": _text(total), "offen": offen}
 
 
 def _text(t: dict) -> str:
