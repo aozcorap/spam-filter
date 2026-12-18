@@ -183,6 +183,15 @@ class WebTests(unittest.TestCase):
         self.assertIn("Von 2 Spam-Mails hat der Filter 1 erkannt (50 %)", body)
         self.assertIn("Gesamt", body)
 
+    def test_bilanz_zeigt_offene_mails(self):
+        import json, time
+        t = int(time.time())
+        rows = [{"ts": t, "action": "would_move", "mid": "<a@b>", "frm": "x@y.top", "subject": "Gewinn!!"}]
+        (self.d / "decisions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        code, body, _ = self._req("/bilanz", cookie=self.ck)
+        self.assertIn("Gewinn!!", body)
+        self.assertIn("Noch im Posteingang", body)  # <a@b> liegt im Test-Posteingang
+
     def _req(self, path, data=None, cookie=None):
         import urllib.request, urllib.error
         class NoRedirect(urllib.request.HTTPRedirectHandler):
