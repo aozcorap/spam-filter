@@ -39,7 +39,7 @@ nav a.on{background:#fff;color:#1c2733;font-weight:700;box-shadow:0 2px 6px #000
 main{padding:12px;max-width:640px;margin:auto}
 .chips{display:flex;gap:8px;margin:6px 0 10px}.chips a{flex:1;text-align:center;padding:9px 4px;border-radius:20px;background:#dde6ef;color:#222;text-decoration:none;font-size:13px}
 .chips a.on{background:#2471a3;color:#fff}.chips a.c-sus.on{background:#c0392b}.chips a.alert{background:#c0392b;color:#fff;font-weight:700;animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{0%,100%{box-shadow:0 0 0 0 #c0392b99}50%{box-shadow:0 0 0 8px #c0392b00;background:#e74c3c}}@media (prefers-reduced-motion:reduce){.chips a.alert{animation:none}}.chips a.c-all.on{background:#1c2733}
-.tb{width:100%;border-collapse:collapse;font-size:14px}.tb th{font-size:12px;color:#555;text-align:right;padding:4px}.tb th:first-child,.tb td:first-child{text-align:left}.tb td{padding:6px 4px;text-align:right;border-top:1px solid #e3e6ea}.tb td.bad{color:#c0392b;font-weight:700}.tb tr.sum td{font-weight:700}
+.tb{width:100%;border-collapse:collapse;font-size:13px}.tb th{font-size:12px;color:#555;text-align:right;padding:4px}.tb th:first-child,.tb td:first-child{text-align:left}.tb td{padding:6px 4px;text-align:right;border-top:1px solid #e3e6ea}.tb td.bad{color:#c0392b;font-weight:700}.tb tr.sum td{font-weight:700}
 .stat{font-size:13px;color:#555;margin:2px 0 8px}
 .card{background:#fff;border-radius:10px;padding:12px;margin:8px 0;box-shadow:0 1px 3px #0002}
 .card.sus{border-left:5px solid #c0392b;background:#fdf1ef}.card.unr{border-left:5px solid #2471a3;background:#eaf3fb}
@@ -150,9 +150,9 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
         tmp.write_text(json.dumps(v, ensure_ascii=False))
         os.replace(tmp, view_path)
 
-    def feedback(mid: str, frm: str) -> None:
+    def feedback(mid: str, frm: str, label: str = "ham", subject: str = "") -> None:
         with (data / "feedback.jsonl").open("a") as f:
-            f.write(json.dumps({"mid": mid, "frm": frm, "label": "ham"}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"mid": mid, "frm": frm, "label": label, "subject": subject}, ensure_ascii=False) + "\n")
 
     def suspects(v: dict) -> list[dict]:
         return [m for m in v.get("inbox", []) if is_suspect(m, v, threshold)]
@@ -281,16 +281,16 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             t = b["gesamt"]
             body = [f"<div class=card><div class=subj>{escape(b['text'])}</div>"
                     "<div class=s>Erkannt: Filter hat gemeldet und es war Spam. Durchgerutscht: du hast es als Spam markiert, "
-                    "der Filter nicht. Fehlalarm: gemeldet, aber du sagtest 'Kein Spam'. Offen: noch nicht entschieden.</div></div>"]
-            if t["fehlalarm"] or t["durchgerutscht"] or t["erkannt"] or t["offen"]:
+                    "der Filter nicht. Fehlalarm: gemeldet, aber du sagtest 'Kein Spam'. Gelöscht: gemeldet und von dir gelöscht, zählt weder als Spam noch als Fehler (z. B. ein Newsletter, der dich nicht interessiert). Offen: noch nicht entschieden.</div></div>"]
+            if t["fehlalarm"] or t["durchgerutscht"] or t["erkannt"] or t["offen"] or t["geloescht"]:
                 body.append("<div class=card><table class=tb><tr><th>Woche ab</th><th>Erkannt</th><th>Durch&shy;gerutscht</th>"
-                            "<th>Fehl&shy;alarm</th><th>Offen</th></tr>")
+                            "<th>Fehl&shy;alarm</th><th>Ge&shy;löscht</th><th>Offen</th></tr>")
                 for w in b["wochen"]:
                     d = datetime.fromisoformat(w["woche"]).strftime("%d.%m.")
                     body.append(f"<tr><td>{d}</td><td>{w['erkannt']}</td><td>{w['durchgerutscht']}</td>"
-                                f"<td class='{'bad' if w['fehlalarm'] else ''}'>{w['fehlalarm']}</td><td>{w['offen']}</td></tr>")
+                                f"<td class='{'bad' if w['fehlalarm'] else ''}'>{w['fehlalarm']}</td><td>{w['geloescht']}</td><td>{w['offen']}</td></tr>")
                 body.append(f"<tr class=sum><td>Gesamt</td><td>{t['erkannt']}</td><td>{t['durchgerutscht']}</td>"
-                            f"<td>{t['fehlalarm']}</td><td>{t['offen']}</td></tr></table></div>")
+                            f"<td>{t['fehlalarm']}</td><td>{t['geloescht']}</td><td>{t['offen']}</td></tr></table></div>")
             if b["offen"]:
                 in_inbox = {m["mid"] for m in v.get("inbox", [])}
                 body.append("<div class=stat>Offen: gemeldet, aber nicht entschieden</div>")
@@ -377,6 +377,9 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                         if uid is None:
                             return "Mail nicht gefunden."
                         mb.move(src, uid, mb.trash_folder(trash_default))
+                        gone = next((m for m in v.get(key, []) if m["mid"] == mid), None)
+                        if gone and key == "inbox":  # nur zur Bilanz: gelöscht heißt weder Spam noch gewollte Post
+                            feedback(mid, gone["from"], "deleted", gone.get("subject", ""))
                         v[key] = [m for m in v.get(key, []) if m["mid"] != mid]
                         save_view(v)
                         return "In den Papierkorb verschoben."

@@ -490,7 +490,7 @@ class BilanzTest(unittest.TestCase):
             {"ts": t, "action": "would_move", "mid": "h", "via": "sweep"},                                       # Altbestand: ignoriert
         ]
         b = bilanz(rows)
-        self.assertEqual(b["gesamt"], {"erkannt": 2, "durchgerutscht": 1, "fehlalarm": 2, "offen": 1})
+        self.assertEqual(b["gesamt"], {"erkannt": 2, "durchgerutscht": 1, "fehlalarm": 2, "geloescht": 0, "offen": 1})
         self.assertEqual(len(b["wochen"]), 1)
         self.assertIn("2 Fehlalarme", b["text"])
 
@@ -536,3 +536,27 @@ class BackupTest(unittest.TestCase):
     def test_restore_ohne_sicherung(self):
         with self.assertRaises(SystemExit):
             self.b.restore(self.d)
+
+    def test_geloeschte_gemeldete_mail_ist_neutral(self):
+        from spamfilter.stats import bilanz
+        t = 1_700_000_000
+        rows = [{"ts": t, "action": "would_move", "mid": "n"}, {"ts": t + 9, "action": "deleted", "mid": "n"},
+                {"ts": t, "action": "would_move", "mid": "x"}]
+        g = bilanz(rows)["gesamt"]
+        self.assertEqual((g["geloescht"], g["offen"], g["erkannt"], g["fehlalarm"]), (1, 1, 0, 0))
+
+
+class GeloeschtLogTest(unittest.TestCase):
+    def test_feedback_deleted_landet_im_verlauf(self):
+        import json
+        d = Path(tempfile.mkdtemp())
+        (d / "feedback.jsonl").write_text(json.dumps({"mid": "<n@x>", "frm": "News <n@x>", "label": "deleted", "subject": "Newsletter"}) + "\n")
+        e = Engine.__new__(Engine)
+        e.decisions = d / "decisions.jsonl"
+        e.st = State(d / "state.json")
+        e.clf = Classifier()
+        e.cfg = None
+        e.mb = None
+        e.process_feedback()
+        rows = [json.loads(l) for l in (d / "decisions.jsonl").read_text().splitlines()]
+        self.assertEqual([r["action"] for r in rows], ["deleted"])

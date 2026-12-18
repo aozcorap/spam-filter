@@ -216,6 +216,8 @@ class Engine:
                     continue
                 if r.get("label") == "ham" and r.get("mid"):
                     pending.append({"mid": r["mid"], "frm": r.get("frm", ""), "ts": time.time()})
+                elif r.get("label") == "deleted" and r.get("mid"):
+                    self._log_decision(action="deleted", mid=r["mid"], frm=r.get("frm", ""), subject=r.get("subject", ""))
             tmp.unlink()
         keep = []
         for item in pending:
