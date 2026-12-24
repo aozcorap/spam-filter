@@ -106,7 +106,27 @@ jobs:
           echo; echo '--- Container ---'; docker compose ps --format 'table {{.Name}}\t{{.Status}}'
           echo; echo '--- Freier Platz auf dem Server ---'; df -h / | tail -1
           echo; echo '--- Bilanz, nur Zahlen (gesamt und je Woche) ---'
-          docker compose run --rm -T train python -c "import json; from collections import Counter; from datetime import datetime, timezone; from pathlib import Path; from spamfilter.stats import bilanz; from spamfilter.model import Model; p=Path('/data/decisions.jsonl'); rows=[json.loads(l) for l in p.read_text().split(chr(10)) if l.strip()] if p.exists() else []; cut=datetime(2026,12,23,23,0,tzinfo=timezone.utc).timestamp(); new=[r for r in rows if r.get('ts',0)>=cut]; k=[r for r in new if r.get('action')=='kept' and 'score' in r]; sp_mids={r.get('mid') for r in new if r.get('action')=='learned_spam'}; print('seit 24.12. (Berlin):', bilanz(new)['gesamt']); print('Ablehnungen seit 24.12, bereit-Flag:', dict(Counter(r.get('ready') for r in k))); print('Spam-Werte der später als Spam markierten:', sorted(round(r['score'],3) for r in k if r.get('mid') in sp_mids)); m=json.load(open('/data/model_lr.json')); print('Modell-Meta:', open('/data/model_lr.meta.json').read()); print('Bias:', round(m['b'],3), 'Gewichte:', len(m['w']), 'Positive Gewichte:', sum(1 for v in m['w'].values() if v>0), 'Negative:', sum(1 for v in m['w'].values() if v<0)); S=m['samples']; mod=Model(Path('/data/model_lr.json')); spam=[mod.score_tokens(x['t']) for x in S if x['y']==1]; ham=[mod.score_tokens(x['t']) for x in S if x['y']==0]; print('Eigene Spam-Beispiele:', len(spam), 'davon >=0.9:', sum(v>=0.9 for v in spam), 'Mittelwert:', round(sum(spam)/max(1,len(spam)),3)); print('Eigene normale Beispiele:', len(ham), 'davon >=0.9:', sum(v>=0.9 for v in ham), 'Mittelwert:', round(sum(ham)/max(1,len(ham)),3))" < /dev/null
+          docker compose run --rm -T train python - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          from spamfilter.stats import bilanz
+          from spamfilter.mailbox import Mailbox
+          p = Path('/data/decisions.jsonl')
+          rows = [json.loads(l) for l in p.read_text().split(chr(10)) if l.strip()] if p.exists() else []
+          b = bilanz(rows)
+          print('gesamt:', b['gesamt'])
+          st = json.loads(Path('/data/state.json').read_text())
+          print('letzte Verschwunden-Pruefung vor Minuten:', round((time.time() - st.get('gone_checked', 0)) / 60))
+          mb = Mailbox(os.environ.get('IMAP_HOST', 'imap.ionos.de'), os.environ['IMAP_USER'].strip(), os.environ['IMAP_PASSWORD'].strip(chr(13) + chr(10)))
+          for o in b['offen']:
+              mid = o['mid']
+              kind = 'ohne-ID' if mid.startswith('h:') else ('normal' if mid.isascii() else 'sonderzeichen')
+              try:
+                  res = 'nicht im Posteingang' if mb.find_by_mid('INBOX', mid) is None else 'im Posteingang'
+              except Exception as e:
+                  res = 'Fehler ' + type(e).__name__
+              print('offen: Alter Tage', round((time.time() - o['ts']) / 86400, 1), 'ID', kind, 'Laenge', len(mid), res)
+          PY
           REMOTE
 
       - name: Auswertung (nur Zahlen, ändert nichts)
