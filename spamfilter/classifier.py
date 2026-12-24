@@ -65,6 +65,88 @@ def tokenize(raw: bytes) -> set[str]:
 MAX_TOKENS = 60000  # Obergrenze fürs Wörterbuch, darüber wird Seltenes aussortiert
 
 
+_AUTH = re.compile(r"\b(spf|dkim|dmarc)=(pass|fail|softfail|neutral|none|temperror|permerror|policy)", re.I)
+_IMG = re.compile(r"<img\b", re.I)
+_HREF = re.compile(r"https?://", re.I)
+
+
+def _regdom(addr_or_host: str) -> str:
+    m = _ADDR.search(addr_or_host)
+    host = (m.group(1) if m else addr_or_host).strip("<> ").lower()
+    parts = host.split(".")
+    return ".".join(parts[-2:]) if len(parts) >= 2 else host
+
+
+def _bucket(n: int, edges: tuple[int, ...]) -> str:
+    for e in edges:
+        if n <= e:
+            return f"<={e}"
+    return f">{edges[-1]}"
+
+
+def extra_features(raw: bytes) -> set[str]:
+    """Zusatzmerkmale: Echtheitsprüfungen, Struktur der Mail, Absender-Unstimmigkeiten. Keine Inhalte, nur Eigenschaften."""
+    msg = email.message_from_bytes(raw, policy=policy.default)
+    f: set[str] = set()
+    auth = " ".join(str(msg.get(h, "")) for h in ("Authentication-Results", "Received-SPF", "ARC-Authentication-Results"))
+    for k, v in _AUTH.findall(auth):
+        f.add(f"auth:{k.lower()}={v.lower()}")
+    if not _AUTH.search(auth):
+        f.add("auth:none")
+    frm = _regdom(str(msg.get("From", "")))
+    for hdr, tag in (("Return-Path", "retpath"), ("Message-ID", "msgid"), ("Sender", "sender"), ("Reply-To", "replyto")):
+        val = str(msg.get(hdr, ""))
+        if val and frm and _regdom(val.replace("<", "").replace(">", "")) != frm:
+            f.add(f"mismatch:{tag}")
+    for name in {k.lower() for k in msg.keys()}:
+        if name.startswith("x-") or name in ("list-unsubscribe", "list-id", "precedence", "feedback-id", "reply-to", "sender"):
+            f.add("hn:" + name)
+    has_plain = has_html = False
+    html_len = text_len = imgs = links = 0
+    for part in msg.walk():
+        if part.get_content_maintype() != "text":
+            if part.get_content_maintype() == "image":
+                imgs += 1
+            continue
+        try:
+            body = part.get_content()
+        except Exception:
+            continue
+        if part.get_content_subtype() == "html":
+            has_html = True
+            imgs += len(_IMG.findall(body))
+            links += len(_HREF.findall(body))
+            text_len += len(unescape(_TAG.sub(" ", body)).split())
+            html_len += len(body)
+        else:
+            has_plain = True
+            links += len(_HREF.findall(body))
+            text_len += len(body.split())
+    f.add("ct:" + ("plain+html" if has_plain and has_html else "html" if has_html else "plain" if has_plain else "other"))
+    f.add("words:" + _bucket(text_len, (20, 80, 250, 800)))
+    f.add("links:" + _bucket(links, (0, 3, 10, 30)))
+    f.add("imgs:" + _bucket(imgs, (0, 2, 6)))
+    if has_html and imgs and text_len < 40:
+        f.add("shape:imageonly")
+    subj = str(msg.get("Subject", ""))
+    letters = [c for c in subj if c.isalpha()]
+    if len(letters) > 6 and sum(c.isupper() for c in letters) / len(letters) > 0.6:
+        f.add("subj:shouting")
+    if subj.count("!") >= 1:
+        f.add("subj:exclaim")
+    if any(ord(c) > 0x2600 for c in subj):
+        f.add("subj:emoji")
+    if sum(c.isdigit() for c in subj) >= 4:
+        f.add("subj:digits")
+    f.add("subj:len" + _bucket(len(subj), (20, 45, 80)))
+    return f
+
+
+def tokenize2(raw: bytes) -> set[str]:
+    """Wie `tokenize`, plus Zusatzmerkmale."""
+    return tokenize(raw) | extra_features(raw)
+
+
 class Classifier:
     def __init__(self, path: Path | None = None):
         self.path = path
