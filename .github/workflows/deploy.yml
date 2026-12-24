@@ -106,7 +106,7 @@ jobs:
           echo; echo '--- Container ---'; docker compose ps --format 'table {{.Name}}\t{{.Status}}'
           echo; echo '--- Freier Platz auf dem Server ---'; df -h / | tail -1
           echo; echo '--- Bilanz, nur Zahlen (gesamt und je Woche) ---'
-          docker compose run --rm -T train python -c "import json; from pathlib import Path; from spamfilter.stats import bilanz; p=Path('/data/decisions.jsonl'); rows=[json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []; b=bilanz(rows); print('gesamt', b['gesamt']); [print(w) for w in b['wochen']]" < /dev/null
+          docker compose run --rm -T train python -c "import json; from pathlib import Path; from spamfilter.stats import bilanz; p=Path('/data/decisions.jsonl'); rows=[json.loads(l) for l in p.read_text().split("\n") if l.strip()] if p.exists() else []; b=bilanz(rows); print('gesamt', b['gesamt']); [print(w) for w in b['wochen']]" < /dev/null
           REMOTE
 
       - name: Auswertung (nur Zahlen, ändert nichts)

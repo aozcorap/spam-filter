@@ -15,7 +15,7 @@ def _hard_mids(decisions: Path) -> set[str]:
     """Spam, der im Posteingang lag und vom Filter nicht gemeldet wurde: die schwierigen Fälle."""
     kept, spam = set(), set()
     if decisions.exists():
-        for line in decisions.read_text().splitlines():
+        for line in decisions.read_text().split("\n"):
             try:
                 r = json.loads(line)
             except ValueError:
