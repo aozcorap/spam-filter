@@ -490,7 +490,7 @@ class BilanzTest(unittest.TestCase):
             {"ts": t, "action": "would_move", "mid": "h", "via": "sweep"},                                       # Altbestand: ignoriert
         ]
         b = bilanz(rows)
-        self.assertEqual(b["gesamt"], {"erkannt": 2, "durchgerutscht": 1, "fehlalarm": 2, "geloescht": 0, "offen": 1})
+        self.assertEqual(b["gesamt"], {"erkannt": 2, "durchgerutscht": 1, "fehlalarm": 2, "geloescht": 0, "offen": 1, "provider": 0})
         self.assertEqual(len(b["wochen"]), 1)
         self.assertIn("2 Fehlalarme", b["text"])
 
@@ -560,3 +560,11 @@ class GeloeschtLogTest(unittest.TestCase):
         e.process_feedback()
         rows = [json.loads(l) for l in (d / "decisions.jsonl").read_text().splitlines()]
         self.assertEqual([r["action"] for r in rows], ["deleted"])
+
+    def test_vom_anbieter_aussortiert_zaehlt_nicht_als_durchgerutscht(self):
+        from spamfilter.stats import bilanz
+        t = 1_700_000_000
+        rows = [{"ts": t, "action": "learned_spam", "mid": "ionos"},                      # nie im Posteingang geprüft
+                {"ts": t, "action": "kept", "mid": "echt"}, {"ts": t + 5, "action": "learned_spam", "mid": "echt"}]
+        g = bilanz(rows)["gesamt"]
+        self.assertEqual((g["durchgerutscht"], g["provider"]), (1, 1))
