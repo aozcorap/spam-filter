@@ -115,6 +115,11 @@ jobs:
           rows = [json.loads(l) for l in p.read_text().split(chr(10)) if l.strip()] if p.exists() else []
           b = bilanz(rows)
           print('gesamt:', b['gesamt'])
+          from datetime import datetime, timezone
+          spam = {r.get('mid') for r in rows if r.get('action') == 'learned_spam'}
+          for r in rows:
+              if r.get('action') == 'kept' and r.get('mid') in spam and r.get('ts', 0) > time.time() - 10 * 86400:
+                  print('durchgerutscht am (UTC):', datetime.fromtimestamp(r['ts'], timezone.utc).strftime('%d.%m. %H:%M'), 'Wert', r.get('score'))
           st = json.loads(Path('/data/state.json').read_text())
           print('letzte Verschwunden-Pruefung vor Minuten:', round((time.time() - st.get('gone_checked', 0)) / 60))
           mb = Mailbox(os.environ.get('IMAP_HOST', 'imap.ionos.de'), os.environ['IMAP_USER'].strip(), os.environ['IMAP_PASSWORD'].strip(chr(13) + chr(10)))
