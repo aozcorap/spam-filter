@@ -267,7 +267,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                                             + self._btn("delspam", m["mid"], "Löschen", "del", "", "Diese Mail in den Papierkorb legen?", "In den Papierkorb") + "</div>"))
             self._send(page("".join(body), "spam", len(suspects(v)), "/spam"))
 
-        def _view_bilanz(self):
+        def _view_bilanz(self, msg: str = ""):
             v = read_json(view_path, {})
             path = data / "decisions.jsonl"
             rows = []
@@ -281,7 +281,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             t = b["gesamt"]
             body = [f"<div class=card><div class=subj>{escape(b['text'])}</div>"
                     "<div class=s>Erkannt: Filter hat gemeldet und es war Spam. Durchgerutscht: du hast es als Spam markiert, "
-                    "der Filter nicht. Fehlalarm: gemeldet, aber du sagtest 'Kein Spam'. Gelöscht: gemeldet und von dir gelöscht, zählt weder als Spam noch als Fehler (z. B. ein Newsletter, der dich nicht interessiert). Offen: noch nicht entschieden.</div></div>"]
+                    "der Filter nicht. Fehlalarm: gemeldet, aber du sagtest 'Kein Spam'. Gelöscht: gemeldet und gelöscht oder verschoben, zählt weder als Spam noch als Fehler (z. B. ein Newsletter, der dich nicht interessiert). Offen: noch nicht entschieden.</div></div>"]
             if t["fehlalarm"] or t["durchgerutscht"] or t["erkannt"] or t["offen"] or t["geloescht"]:
                 body.append("<div class=card><table class=tb><tr><th>Woche ab</th><th>Erkannt</th><th>Durch&shy;gerutscht</th>"
                             "<th>Fehl&shy;alarm</th><th>Ge&shy;löscht</th><th>Offen</th></tr>")
@@ -292,13 +292,24 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                 body.append(f"<tr class=sum><td>Gesamt</td><td>{t['erkannt']}</td><td>{t['durchgerutscht']}</td>"
                             f"<td>{t['fehlalarm']}</td><td>{t['geloescht']}</td><td>{t['offen']}</td></tr></table></div>")
             if b["offen"]:
-                in_inbox = {m["mid"] for m in v.get("inbox", [])}
+                in_inbox = {m["mid"]: m for m in v.get("inbox", [])}
                 body.append("<div class=stat>Offen: gemeldet, aber nicht entschieden</div>")
                 for o in b["offen"][:30]:
-                    hint = ("Noch im Posteingang. Bitte entscheiden." if o["mid"] in in_inbox
-                            else "Nicht mehr im Posteingang (gelöscht oder verschoben).")
+                    m, btns = in_inbox.get(o["mid"]), ""
+                    if m is None:
+                        hint = "Nicht mehr im Posteingang (gelöscht oder verschoben)."
+                    elif m.get("ok"):
+                        hint = "Als kein Spam gemerkt, wird gleich gezählt."
+                    else:
+                        hint = "Noch im Posteingang. Bitte entscheiden."
+                        btns = ("<div class=row>" + self._btn("spam", o["mid"], "Ist Spam", "red", "bilanz")
+                                + self._btn("ham", o["mid"], "Kein Spam", "grey", "bilanz") + "</div>"
+                                "<div class=row>" + self._btn("del", o["mid"], "Löschen", "del", "bilanz",
+                                                             "Diese Mail in den Papierkorb legen?", "In den Papierkorb") + "</div>")
                     body.append(f"<div class=card><div class=subj>{escape(o['subject'] or '(kein Betreff)')}</div>"
-                                f"<div class=s>{escape(o['frm'])}</div><div class=s>{_fmt(o['ts'])} · {hint}</div></div>")
+                                f"<div class=s>{escape(o['frm'])}</div><div class=s>{_fmt(o['ts'])} · {hint}</div>{btns}</div>")
+            if msg:
+                body.insert(0, f"<div class=msg>{escape(msg)}</div>")
             self._send(page("".join(body), "bilanz", len(suspects(v)) if v else 0, "/bilanz"))
 
         def _view_log(self):
@@ -334,7 +345,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             if u.path == "/spam":
                 return self._view_spam(msg)
             if u.path == "/bilanz":
-                return self._view_bilanz()
+                return self._view_bilanz(msg)
             if u.path == "/log":
                 return self._view_log()
             self._view_inbox(msg, q.get("f", [""])[0] if q.get("f", [""])[0] in ("sus", "all") else "")
@@ -446,6 +457,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                     msg = "Das hat nicht geklappt. Bitte nochmal versuchen."
                 if op in ("back", "delspam"):
                     target = "/spam?"
+                elif form.get("f") == "bilanz":
+                    target = "/bilanz?"
                 else:
                     target = f"/?f={form['f']}&" if form.get("f") in ("sus", "all") else "/?"
                 return self._redirect(f"{target}m={quote(msg)}")

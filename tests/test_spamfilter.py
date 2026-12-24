@@ -173,6 +173,15 @@ class WebTests(unittest.TestCase):
         code, body, _ = self._req("/act", b"op=spam&mid=h%3Aabc&f=", cookie=self.ck)
         self.assertIn(("INBOX", 42, "Spam"), self.calls)
 
+    def test_offene_meldung_in_der_bilanz_hat_knoepfe(self):
+        import json, time
+        (self.d / "decisions.jsonl").write_text(json.dumps(
+            {"ts": int(time.time()), "action": "would_move", "mid": "<a@b>", "frm": "x@y.top", "subject": "Offen"}) + "\n")
+        _, body, _ = self._req("/bilanz", cookie=self.ck)
+        body = body.decode() if isinstance(body, bytes) else body
+        for label in ("Ist Spam", "Kein Spam", "Löschen", "value=bilanz"):
+            self.assertIn(label, body)
+
     def test_bilanz_seite(self):
         import json, time
         t = int(time.time())
