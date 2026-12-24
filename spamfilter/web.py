@@ -54,7 +54,7 @@ button.red{background:#c0392b}button.grey{background:#e3e6ea;color:#222}button.d
 .msg{background:#e8f4ea;border:1px solid #b7dfbf;border-radius:8px;padding:10px;margin:8px 0}
 .warn{background:#fff4e0;border:1px solid #f0d49a}
 input[type=password]{font-size:16px;padding:10px;width:100%}
-.badge{font-size:11px;color:#fff;background:#c0392b;border-radius:4px;padding:2px 6px;margin-left:4px}
+.sc{font-size:11px;color:#8a97a5;margin-left:6px}.badge{font-size:11px;color:#fff;background:#c0392b;border-radius:4px;padding:2px 6px;margin-left:4px}
 .tag{font-size:11px;color:#fff;background:#c0392b;border-radius:4px;padding:2px 6px}.tag.would_move{background:#d68910}.tag.rescued,.tag.learned_ham{background:#27ae60}"""
 
 JS = """<div id=modal><div class=sheet><p id=mtext></p><div class=row><button class=grey id=mno type=button>Abbrechen</button><button class=red id=myes type=button>OK</button></div></div></div>
@@ -198,7 +198,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
 
         def _mail_card(self, m: dict, buttons: str, sus: bool = False) -> str:
             dot = "" if m.get("seen") else "<span class=dot></span>"
-            badge = f"<span class=badge>Spam-Verdacht {int(m.get('score', 0) * 100)} %</span>" if sus else ""
+            badge = (f"<span class=badge>Spam-Verdacht {int(m.get('score', 0) * 100)} %</span>" if sus
+                     else f" <span class=sc>Spam-Wert {int(m.get('score', 0) * 100)} %</span>" if m.get("score") else "")
             cls = " sus" if sus else ("" if m.get("seen") else " unr")
             return (f"<div class='card{cls}'><div class=subj>{dot}{escape(m['subject'] or '(kein Betreff)')}</div>"
                     f"<div class=s>{escape(m['from'])}</div><div class=s>{_fmt(m['ts'])}{badge}</div>{buttons}</div>")
