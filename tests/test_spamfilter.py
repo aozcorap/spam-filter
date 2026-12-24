@@ -173,6 +173,26 @@ class WebTests(unittest.TestCase):
         code, body, _ = self._req("/act", b"op=spam&mid=h%3Aabc&f=", cookie=self.ck)
         self.assertIn(("INBOX", 42, "Spam"), self.calls)
 
+    def test_offene_meldung_in_der_bilanz_hat_knoepfe(self):
+        import json, time
+        (self.d / "decisions.jsonl").write_text(json.dumps(
+            {"ts": int(time.time()), "action": "would_move", "mid": "<a@b>", "frm": "x@y.top", "subject": "Offen"}) + "\n")
+        _, body, _ = self._req("/bilanz", cookie=self.ck)
+        body = body.decode() if isinstance(body, bytes) else body
+        for label in ("Ist Spam", "Kein Spam", "Löschen", "value=bilanz"):
+            self.assertIn(label, body)
+
+    def test_kein_spam_fuer_alte_meldung_ausserhalb_der_ansicht(self):
+        import json, time
+        (self.d / "decisions.jsonl").write_text(json.dumps(
+            {"ts": int(time.time()), "action": "would_move", "mid": "<alt@x>", "frm": "n@l.de", "subject": "Alt"}) + "\n")
+        _, body, _ = self._req("/bilanz", cookie=self.ck)
+        self.assertIn("Kein Spam", body)
+        code, _, h = self._req("/act", b"op=ham&mid=%3Calt%40x%3E&f=bilanz", cookie=self.ck)
+        self.assertTrue(h["Location"].startswith("/bilanz?"))
+        fb = json.loads((self.d / "feedback.jsonl").read_text().strip())
+        self.assertEqual((fb["mid"], fb["frm"], fb["label"]), ("<alt@x>", "n@l.de", "ham"))
+
     def test_bilanz_seite(self):
         import json, time
         t = int(time.time())
@@ -191,7 +211,7 @@ class WebTests(unittest.TestCase):
         (self.d / "decisions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         code, body, _ = self._req("/bilanz", cookie=self.ck)
         self.assertIn("Gewinn!!", body)
-        self.assertIn("Noch im Posteingang", body)  # <a@b> liegt im Test-Posteingang
+        self.assertIn("Bitte entscheiden", body)
 
     def _req(self, path, data=None, cookie=None):
         import urllib.request, urllib.error

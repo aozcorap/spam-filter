@@ -207,8 +207,8 @@ class Engine:
 
     def _check_gone(self, now: float) -> None:
         """Gemeldete Mails ohne Entscheidung, die nicht mehr im Posteingang liegen, als 'gone' vermerken.
-        Läuft höchstens stündlich und nur für die letzten 30 Tage, damit die Bilanz nicht 'offen' bleibt."""
-        if now - self.st.data.get("gone_checked", 0) < 3600:
+        Läuft höchstens alle 10 Minuten und nur für die letzten 30 Tage, damit die Bilanz nicht 'offen' bleibt."""
+        if now - self.st.data.get("gone_checked", 0) < 600:
             return
         self.st.data["gone_checked"] = now
         try:
