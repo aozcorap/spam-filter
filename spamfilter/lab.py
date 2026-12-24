@@ -82,7 +82,8 @@ class NB:
 
 class LR:
     """Logistische Regression (SGD) über vorhandene/fehlende Merkmale."""
-    def __init__(self, key: str, epochs: int = 25, lr: float = 0.3, l2: float = 3e-4, min_df: int = 2):
+    def __init__(self, key: str, epochs: int = 25, lr: float = 0.3, l2: float = 3e-4, min_df: int = 2, boost: float = 1.0):
+        self.boost = boost  # Gewicht für Spam, der im Posteingang lag
         self.key, self.epochs, self.lr, self.l2, self.min_df = key, epochs, lr, l2, min_df
 
     def fit(self, rows):
@@ -91,8 +92,8 @@ class LR:
             for t in r[self.key]:
                 df[t] = df.get(t, 0) + 1
         keep = {t for t, n in df.items() if n >= self.min_df}
-        data = [([t for t in r[self.key] if t in keep], r["y"]) for r in rows]
-        n1 = sum(y for _, y in data)
+        data = [([t for t in r[self.key] if t in keep], r["y"], self.boost if r.get("hard") else 1.0) for r in rows]
+        n1 = sum(y for _, y, _ in data)
         n0 = len(data) - n1
         wt = {1: len(data) / (2 * max(n1, 1)), 0: len(data) / (2 * max(n0, 1))}
         self.w, self.b = {}, 0.0
@@ -100,9 +101,9 @@ class LR:
         for ep in range(self.epochs):
             rnd.shuffle(data)
             lr = self.lr / (1 + 0.15 * ep)
-            for toks, y in data:
+            for toks, y, boost in data:
                 z = self.b + sum(self.w.get(t, 0.0) for t in toks)
-                g = (sigmoid(z) - y) * wt[y]
+                g = (sigmoid(z) - y) * wt[y] * boost
                 self.b -= lr * g
                 for t in toks:
                     wv = self.w.get(t, 0.0)
@@ -133,6 +134,8 @@ VARIANTEN = {
     "LogReg v2 ohne Prüfmerkmale":  lambda: LR("t3"),
     "LogReg v2, stärker geglättet": lambda: LR("t2", l2=3e-3),
     "LogReg v2, min_df 3":          lambda: LR("t2", min_df=3),
+    "LogReg v2, Posteingang x5":    lambda: LR("t2", boost=5),
+    "LogReg v2, Posteingang x15":   lambda: LR("t2", boost=15),
 }
 
 
@@ -210,3 +213,5 @@ def run(mb, spam_folder: str, ham_folder: str, decisions: Path) -> None:
                 spv = [s_ for s_, r in sc if r["y"] == 1]
                 fixed.append(f"@{t}: Fehlalarm {100*sum(x > t for x in hamv)/len(hamv):.1f}% Treffer {100*sum(x > t for x in spv)/len(spv):.0f}%")
             print("      feste Schwellen  " + " | ".join(fixed))
+            hard = sorted(round(s_, 3) for s_, r in sc if r["hard"])
+            print(f"      Posteingangs-Spam einzeln (Spam-Wert, ungesehen getestet): {hard}")
