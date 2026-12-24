@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 from . import backup
-from .classifier import Classifier
+from .model import Model
 from .engine import Engine, Settings, State
 from .mailbox import Mailbox
 
@@ -56,7 +56,7 @@ def _build() -> tuple[Engine, Mailbox, Settings]:
         dry_run=env.get("DRY_RUN", "1") != "0",
     )
     mb = Mailbox(env.get("IMAP_HOST", "imap.ionos.de"), env["IMAP_USER"].strip(), env["IMAP_PASSWORD"].strip("\r\n"))
-    eng = Engine(mb, Classifier(data / "model.json"), State.load(data / "state.json"), cfg,
+    eng = Engine(mb, Model(data / "model_lr.json"), State.load(data / "state.json"), cfg,
                  data / "decisions.jsonl", _notifier(), _pusher(data))
     return eng, mb, cfg
 

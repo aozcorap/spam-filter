@@ -8,14 +8,17 @@ import time
 from pathlib import Path
 
 log = logging.getLogger(__name__)
-FILES = ("model.json", "state.json", "decisions.jsonl", "push_subs.json", "vapid_private.pem", "vapid_public.txt")
+FILES = ("model_lr.json", "model_lr.meta.json", "model.json", "state.json", "decisions.jsonl", "push_subs.json", "vapid_private.pem", "vapid_public.txt")
 KEEP = 14
 
 
-def _model_ok(path: Path) -> bool:
-    """Ein leeres oder kaputtes Modell darf keine gute Sicherung verdrängen."""
+def _model_ok(folder: Path) -> bool:
+    """Ein leeres oder kaputtes Modell darf keine gute Sicherung verdrängen. Prüft das neue Modell, sonst das alte."""
     try:
-        d = json.loads(path.read_text())
+        if (folder / "model_lr.json").exists():
+            d = json.loads((folder / "model_lr.json").read_text())
+            return len(d["samples"]) > 0 and bool(d["w"])
+        d = json.loads((folder / "model.json").read_text())
         return d["docs"]["spam"] + d["docs"]["ham"] > 0
     except (OSError, ValueError, KeyError, TypeError):
         return False
@@ -28,7 +31,7 @@ def list_backups(data: Path) -> list[Path]:
 
 def snapshot(data: Path, tag: str = "", keep: int = KEEP, now: float | None = None) -> Path | None:
     """Legt eine Sicherung an. Gibt den Ordner zurück, oder None wenn das Modell unbrauchbar ist."""
-    if not _model_ok(data / "model.json"):
+    if not _model_ok(data):
         log.warning("Sicherung übersprungen: model.json ist leer oder kaputt.")
         return None
     name = time.strftime("%Y-%m-%d_%H%M%S", time.localtime(now)) + (f"_{tag}" if tag else "")
@@ -57,7 +60,7 @@ def daily(data: Path, now: float | None = None) -> Path | None:
 
 def restore(data: Path, name: str = "") -> Path:
     """Spielt die neueste (oder genannte) brauchbare Sicherung zurück. Der aktuelle Stand wird vorher gesichert."""
-    cands = [p for p in list_backups(data) if (not name or p.name == name) and _model_ok(p / "model.json")]
+    cands = [p for p in list_backups(data) if (not name or p.name == name) and _model_ok(p)]
     if not cands:
         raise SystemExit("Keine brauchbare Sicherung gefunden.")
     src = cands[-1]

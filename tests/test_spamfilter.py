@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from spamfilter.classifier import Classifier
+from spamfilter.model import Model
 from spamfilter.engine import Engine, Settings, State
 
 
@@ -47,11 +48,11 @@ class Tests(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp())
         self.mb = FakeMailbox()
         for m in SPAM: self.mb.add("Spam", m)
-        for m in HAM: self.mb.add("INBOX", m)
+        for m in HAM: self.mb.add("INBOX", m, ("\\Seen",))
 
     def engine(self, dry=False):
-        eng = Engine(self.mb, Classifier(self.d / "m.json"), State.load(self.d / "s.json"),
-                     Settings(dry_run=dry), self.d / "d.jsonl", lambda t, b: self.sent.append((t, b)))
+        eng = Engine(self.mb, Model(self.d / "m.json"), State.load(self.d / "s.json"),
+                     Settings(dry_run=dry, threshold=0.8), self.d / "d.jsonl", lambda t, b: self.sent.append((t, b)))
         return eng
 
     def test_end_to_end(self):
@@ -115,7 +116,7 @@ class Tests(unittest.TestCase):
         eng.run_once()
         self.assertTrue(eng.clf.ready)
         # leeres Modell darf das gelernte nicht überschreiben
-        self.assertTrue(Classifier(self.d / "m.json").ready)
+        self.assertTrue(Model(self.d / "m.json").ready)
 
     def test_not_ready_never_moves(self):
         self.sent = []
@@ -318,12 +319,12 @@ class ViewAndFeedbackTests(unittest.TestCase):
         self.mb.find_by_mid = lambda folder, mid: next(
             (u for u, r in self.mb.f[folder].items() if f"<{mid.strip('<>')}>".encode() in r), None)
         for m in SPAM: self.mb.add("Spam", m)
-        for m in HAM: self.mb.add("INBOX", m)
+        for m in HAM: self.mb.add("INBOX", m, ("\\Seen",))
 
     def test_view_and_ham_feedback(self):
         import json
-        eng = Engine(self.mb, Classifier(self.d / "m.json"), State.load(self.d / "s.json"),
-                     Settings(dry_run=False), self.d / "d.jsonl")
+        eng = Engine(self.mb, Model(self.d / "m.json"), State.load(self.d / "s.json"),
+                     Settings(dry_run=False, threshold=0.8), self.d / "d.jsonl")
         eng.bootstrap(["INBOX"])
         self.mb.add("INBOX", mail("x@neu.top", "Kredit Gewinn sofort", "Gratis Kredit klicken Casino günstig", "v1"))
         eng.run_once()  # verschiebt v1 in den Spam-Ordner, baut die Ansicht schrittweise auf
@@ -332,18 +333,18 @@ class ViewAndFeedbackTests(unittest.TestCase):
         self.assertTrue(view["ready"])
         self.assertEqual(len(view["inbox"]), 40)
         self.assertEqual(len(view["spam"]), 41)
-        self.assertTrue(all(m["seen"] is False for m in view["inbox"]))
-        # in Outlook gelesen -> die Ansicht merkt es beim nächsten Durchlauf
-        self.mb._flags[("INBOX", 1)] = {"\\Seen"}
+        self.assertTrue(all(m["seen"] is True for m in view["inbox"]))
+        # in Outlook wieder als ungelesen markiert -> die Ansicht merkt es beim nächsten Durchlauf
+        self.mb._flags[("INBOX", 1)] = set()
         eng.run_once()
         view = json.loads((self.d / "view.json").read_text())
-        self.assertEqual(sum(1 for m in view["inbox"] if m["seen"]), 1)
+        self.assertEqual(sum(1 for m in view["inbox"] if not m["seen"]), 1)
         # Nutzer: 'Kein Spam' für Absender -> Whitelist + Lernen
         (self.d / "feedback.jsonl").write_text(json.dumps({"mid": "<h1>", "frm": "kollege1@firma.de", "label": "ham"}) + "\n")
         before = eng.clf.docs["ham"]
         eng.run_once()
         self.assertIn("kollege1@firma.de", eng.st.data["whitelist"])
-        self.assertEqual(eng.clf.docs["ham"], before + 1)
+        self.assertEqual(eng.clf.docs["ham"], before)  # diese Mail war schon gelernt: zählt nicht doppelt
         self.assertFalse((self.d / "feedback.jsonl").exists())
 
 
@@ -352,11 +353,11 @@ class SweepTests(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp())
         self.mb = FakeMailbox()
         for m in SPAM: self.mb.add("Spam", m)
-        for m in HAM: self.mb.add("INBOX", m)
+        for m in HAM: self.mb.add("INBOX", m, ("\\Seen",))
 
     def _eng(self, dry):
-        return Engine(self.mb, Classifier(self.d / "m.json"), State.load(self.d / "s.json"),
-                      Settings(dry_run=dry), self.d / "d.jsonl")
+        return Engine(self.mb, Model(self.d / "m.json"), State.load(self.d / "s.json"),
+                      Settings(dry_run=dry, threshold=0.8), self.d / "d.jsonl")
 
     def test_sweep_dry_then_live(self):
         eng = self._eng(True)
@@ -382,7 +383,7 @@ class PushLogicTests(unittest.TestCase):
     def _eng(self, push):
         d = Path(tempfile.mkdtemp())
         return Engine(FakeMailbox(), Classifier(d / "m.json"), State.load(d / "s.json"),
-                      Settings(dry_run=False), d / "d.jsonl", None, push)
+                      Settings(dry_run=False, threshold=0.8), d / "d.jsonl", None, push)
 
     def _view(self, n_sus):
         m = lambda i, sc: {"mid": f"<{i}>", "from": f"a{i}@x.top", "subject": "s", "ts": 1, "score": sc}
@@ -568,3 +569,33 @@ class GeloeschtLogTest(unittest.TestCase):
                 {"ts": t, "action": "kept", "mid": "echt"}, {"ts": t + 5, "action": "learned_spam", "mid": "echt"}]
         g = bilanz(rows)["gesamt"]
         self.assertEqual((g["durchgerutscht"], g["provider"]), (1, 1))
+
+
+class ModelTest(unittest.TestCase):
+    def test_lernen_speichern_laden(self):
+        from spamfilter.model import Model
+        d = Path(tempfile.mkdtemp())
+        m = Model(d / "m.json")
+        for s_, h_ in zip(SPAM, HAM):
+            m.train(s_, "spam")
+            m.train(h_, "ham")
+        m.train(SPAM[0], "spam")  # doppelt gelernt zählt einmal
+        self.assertEqual(m.docs, {"spam": 40, "ham": 40})
+        self.assertFalse(m.ready)  # noch nicht gerechnet
+        m.save(force_fit=True)
+        m2 = Model(d / "m.json")
+        self.assertTrue(m2.ready)
+        self.assertGreater(m2.score(SPAM[3]), 0.8)
+        self.assertLess(m2.score(HAM[3]), 0.2)
+
+    def test_begrenzung(self):
+        from spamfilter import model as M
+        old = M.MAX_PER_CLASS
+        M.MAX_PER_CLASS = 5
+        try:
+            m = M.Model()
+            for i in range(12):
+                m.train(mail(f"a{i}@x{i}.top", "Gewinn", "Kredit", f"c{i}"), "spam")
+            self.assertEqual(m.docs["spam"], 5)
+        finally:
+            M.MAX_PER_CLASS = old

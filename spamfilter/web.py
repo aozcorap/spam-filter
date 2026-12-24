@@ -16,7 +16,6 @@ from urllib.parse import parse_qs, quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from . import push as webpush
-from .classifier import Classifier
 from .stats import bilanz
 from .util import is_suspect
 
@@ -205,10 +204,10 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                     f"<div class=s>{escape(m['from'])}</div><div class=s>{_fmt(m['ts'])}{badge}</div>{buttons}</div>")
 
         def _status(self, v: dict) -> str:
-            clf = Classifier(data / "model.json")
+            meta = read_json(data / "model_lr.meta.json", {"spam": 0, "ham": 0, "ready": False})
             age = f" Stand: {_fmt(v['ts'])}." if v.get("ts") else ""
-            return (f"<div class=stat>Gelernt: {clf.docs['spam']} Spam, {clf.docs['ham']} normale Mails. "
-                    f"{'Filter aktiv.' if clf.ready else 'Noch zu wenig Beispiele, es wird nichts verschoben.'}{age}</div>")
+            return (f"<div class=stat>Gelernt: {meta['spam']} Spam, {meta['ham']} normale Mails. "
+                    f"{'Filter aktiv.' if meta['ready'] else 'Noch zu wenig Beispiele, es wird nichts verschoben.'}{age}</div>")
 
         def _building(self, tab: str, msg: str):
             body = (f"<div class=msg>{escape(msg)}</div>" if msg else "") + \
