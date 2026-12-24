@@ -37,7 +37,8 @@ def collect(mb, spam_folder: str, ham_folder: str, decisions: Path, limit: int =
             except Exception:
                 continue
             mid, _, _ = _headers(raw)
-            rows.append({"y": y, "hard": y == 1 and mid in hard, "t1": tokenize(raw), "t2": tokenize2(raw)})
+            rows.append({"y": y, "hard": y == 1 and mid in hard, "t1": tokenize(raw), "t2": (t2 := tokenize2(raw)),
+                         "t3": {t for t in t2 if not t.startswith(("auth:", "mismatch:", "hn:"))}})
     return rows
 
 
@@ -129,6 +130,9 @@ VARIANTEN = {
     "NB Top25, Prior, v2":          lambda: NB("t2", 25, 1.0, True),
     "LogReg v1":                    lambda: LR("t1"),
     "LogReg v2 (Zusatzmerkm.)":     lambda: LR("t2"),
+    "LogReg v2 ohne Prüfmerkmale":  lambda: LR("t3"),
+    "LogReg v2, stärker geglättet": lambda: LR("t2", l2=3e-3),
+    "LogReg v2, min_df 3":          lambda: LR("t2", min_df=3),
 }
 
 
@@ -199,3 +203,10 @@ def run(mb, spam_folder: str, ham_folder: str, decisions: Path) -> None:
             thr, ta, th = report(sc, fpr)
             cells.append(f"{ta*100:3.0f}% | {th*100:3.0f}%")
         print(f"{name:<32} AUC {a:.3f}   " + "    ".join(cells))
+        if name.startswith("LogReg"):
+            fixed = []
+            for t in (0.5, 0.7, 0.8, 0.9, 0.95):
+                hamv = [s_ for s_, r in sc if r["y"] == 0]
+                spv = [s_ for s_, r in sc if r["y"] == 1]
+                fixed.append(f"@{t}: Fehlalarm {100*sum(x > t for x in hamv)/len(hamv):.1f}% Treffer {100*sum(x > t for x in spv)/len(spv):.0f}%")
+            print("      feste Schwellen  " + " | ".join(fixed))
