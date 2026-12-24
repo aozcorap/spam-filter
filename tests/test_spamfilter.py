@@ -476,6 +476,22 @@ class AufraeumenTest(unittest.TestCase):
             self.assertIn('"n": 119', lines[-1])
 
 
+class JsonlZeilenTest(unittest.TestCase):
+    def test_unicode_zeilentrenner_im_betreff_zerstoert_keine_zeile(self):
+        # U+2028 steht roh im JSON (ensure_ascii=False). splitlines() würde den Eintrag zerteilen.
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            path = d / "decisions.jsonl"
+            rows = [{"ts": 1, "action": "kept", "mid": "a", "subject": "x\u2028y\u0085z"},
+                    {"ts": 1, "action": "learned_spam", "mid": "a", "subject": "x\u2028y\u0085z"},
+                    {"ts": 2, "action": "kept", "mid": "b", "subject": "normal"},
+                    {"ts": 2, "action": "learned_spam", "mid": "b", "subject": "normal"}]
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+            from spamfilter.lab import _hard_mids
+            self.assertEqual(_hard_mids(path), {"a", "b"})
+
+
 class BilanzTest(unittest.TestCase):
     def test_zuordnung(self):
         from spamfilter.stats import bilanz

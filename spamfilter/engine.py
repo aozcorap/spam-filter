@@ -101,7 +101,8 @@ class Engine:
         try:
             if self.decisions.stat().st_size < keep * 400:  # grobe Vorprüfung, spart das Lesen
                 return
-            lines = self.decisions.read_text().splitlines()
+            # Nur "\n" trennt Einträge. splitlines() würde auch U+2028 usw. in Betreffs als Zeilenende werten.
+            lines = [line for line in self.decisions.read_text().split("\n") if line]
             if len(lines) > keep:
                 tmp = self.decisions.with_suffix(".tmp")
                 tmp.write_text("\n".join(lines[-keep:]) + "\n")
@@ -209,7 +210,7 @@ class Engine:
         if fb.exists():
             tmp = fb.with_suffix(".processing")
             os.replace(fb, tmp)
-            for line in tmp.read_text().splitlines():
+            for line in tmp.read_text().split("\n"):
                 try:
                     r = json.loads(line)
                 except ValueError:

@@ -130,7 +130,7 @@ def read_decisions(path: Path, limit: int = 100) -> list[dict]:
     if not path.exists():
         return []
     rows = []
-    for line in path.read_text().splitlines()[-2000:]:
+    for line in path.read_text().split("\n")[-2000:]:
         try:
             rows.append(json.loads(line))
         except ValueError:
@@ -272,7 +272,7 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
             path = data / "decisions.jsonl"
             rows = []
             if path.exists():
-                for line in path.read_text().splitlines():
+                for line in path.read_text().split("\n"):
                     try:
                         rows.append(json.loads(line))
                     except ValueError:
