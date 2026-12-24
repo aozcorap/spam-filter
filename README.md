@@ -7,8 +7,9 @@ Python-Standardbibliothek, dazu nur `pywebpush` und `tzdata`. Keine KI, kein Mai
 ## So funktioniert es
 
 1. Der Filter holt alle 60 Sekunden neue Mails per IMAP (`imap.ionos.de:993`).
-2. Er bewertet jede Mail mit einem lernenden Verfahren (Naive Bayes). Gezählt werden Wörter, Absender-Domain,
-   Betreffwörter, Link-Domains und ein paar Kopfzeilen.
+2. Er bewertet jede Mail mit einem lernenden Verfahren (logistische Regression). Bewertet werden Wörter, Absender-Domain,
+   Betreffwörter, Link-Domains, die Echtheitsprüfungen des Mailservers (SPF, DKIM, DMARC), Unstimmigkeiten bei Absender und
+   Rücksendeadresse, Aufbau der Mail (Bilder, Links, Textmenge) und ein paar Kopfzeilen. Es werden nur diese Merkmale gespeichert, kein Mailtext.
 3. Ab 90 % Spam-Wahrscheinlichkeit (`THRESHOLD`) gilt eine Mail als Spam-Verdacht.
 4. Er lernt aus deinen Entscheidungen, ohne Regeln von Hand:
    - Mail in den Spam-Ordner gezogen (Outlook, iPhone, Web-App): wird als Spam gelernt.
@@ -65,7 +66,7 @@ Daten in `/opt/spam-filter/data`:
 
 | Datei | Inhalt |
 |---|---|
-| `model.json` | Gelerntes (Wortzähler), etwa 1 MB |
+| `model_lr.json` | Gelerntes: bis zu 800 Beispiele je Art (nur Merkmale) und die Gewichte. `model.json` ist das frühere Verfahren und wird nicht mehr benutzt. |
 | `state.json` | Merkzettel, welche Mails schon gesehen sind |
 | `view.json` | Schnappschuss für die Web-App (150 Posteingang, 60 Spam) |
 | `decisions.jsonl` | Verlauf, nur die letzten 5.000 Einträge |
@@ -73,8 +74,8 @@ Daten in `/opt/spam-filter/data`:
 | `feedback.jsonl` | Knopfdrücke aus der Web-App, bis der Filter sie verarbeitet hat |
 | `push_subs.json`, `vapid_*` | Geräte für Benachrichtigungen und deren Schlüssel |
 
-**Wachstum:** Es werden keine Mails gespeichert, nur Zähler. Das Wörterbuch ist auf 60.000 Wörter begrenzt (die seltensten
-fliegen raus), der Verlauf auf 5.000 Einträge. Der Speicherbedarf bleibt dadurch klein.
+**Wachstum:** Es werden keine Mails gespeichert, nur Merkmale. Je Art (Spam, normal) bleiben höchstens die letzten 800 Beispiele, der Verlauf ist auf
+5.000 Einträge begrenzt. Der Speicherbedarf bleibt dadurch klein. Neu gelernt wird gesammelt, höchstens alle 5 Minuten.
 
 **Sicherung:** Der Filter sichert den Lernstand (`model.json`, `state.json`, Verlauf, Geräte für Benachrichtigungen) einmal täglich nach
 `data/backups/`, die letzten 14 bleiben. Vor jedem `train` wird zusätzlich gesichert. Ein leeres oder kaputtes Modell wird nie gesichert,
@@ -102,6 +103,13 @@ Umgebungsvariablen: `IMAP_USER`, `IMAP_PASSWORD` (Pflicht), `IMAP_HOST` (imap.io
 `WEB_TOKEN`, `TZ_NAME` (Europe/Berlin), `PUSH_CONTACT`, `NTFY_URL` (optional).
 
 Tests: `python -m unittest discover -s tests -t .`
+
+## Wie gut ist die Erkennung (Messung vom 24.12.2026)
+Auf den echten Mails des Postfachs (114 Spam aus dem Spam-Ordner, 600 gelesene normale Mails, 5-fache Kreuzvalidierung):
+das frühere Verfahren (Naive Bayes) war nicht brauchbar (kaum Treffer bei wenigen Fehlalarmen), die logistische Regression mit Zusatzmerkmalen
+erkannte bei Schwelle 0,9 rund 92 % des Spams bei etwa 1 % Fehlalarmen. Einschränkung: Der Spam-Ordner enthält überwiegend Mails, die IONOS schon
+selbst aussortiert hat. Spam, der durch den IONOS-Filter bis in den Posteingang kommt, ist schwerer. Dafür gab es nur 3 Messfälle, die Zahl
+für diesen Fall ist also offen. Die Aktion `evaluate` wiederholt die Messung (nur Zahlen im Protokoll).
 
 ## Bekannte Grenzen
 - Der Spam-Ordner heißt auf dem Server `Spam`, Outlook zeigt ihn als "Junk E-Mail".

@@ -132,8 +132,8 @@ class Engine:
 
     def _reload(self) -> None:
         """Modell und Stand von der Platte holen: `train` läuft in einem anderen Prozess."""
-        if self.clf.path and self.clf.path.exists():
-            self.clf = Classifier(self.clf.path)
+        if self.clf.path and self.clf.path.exists() and getattr(self.clf, "changed_on_disk", lambda: True)():
+            self.clf = type(self.clf)(self.clf.path)
         if self.st.path.exists():
             self.st = State.load(self.st.path)
 
@@ -330,17 +330,21 @@ class Engine:
         self.st.save()
         return stats
 
-    def bootstrap(self, ham_folders: list[str], limit: int = 500) -> dict:
-        """Startwissen: Spam-Ordner = Spam, Posteingang/Archiv = normale Post."""
+    def bootstrap(self, ham_folders: list[str], limit: int = 600) -> dict:
+        """Startwissen: Spam-Ordner = Spam, gelesene Mails im Posteingang/Archiv = normale Post.
+        Ungelesene Mails zählen nicht: darunter kann Spam sein, den du noch nicht markiert hast."""
         out = {"spam": 0, "ham": 0}
         for folder, label in [(self.cfg.spam_folder, "spam")] + [(f, "ham") for f in ham_folders]:
             for uid in self.mb.list_uids(folder)[-limit:]:
                 try:
-                    raw, _ = self.mb.fetch(folder, uid)
+                    raw, flags = self.mb.fetch(folder, uid)
                 except Exception:
+                    continue
+                if label == "ham" and "\\Seen" not in flags:
                     continue
                 self.clf.train(raw, label)
                 out[label] += 1
-        self.clf.save()
+        self.clf.save(force_fit=True)
+        self.st.data["view_cache"] = {}  # alle Mails mit dem neuen Modell neu bewerten
         self.baseline()
         return out

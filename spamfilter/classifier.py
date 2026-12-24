@@ -168,7 +168,7 @@ class Classifier:
             self.counts[label] = Counter({t: c for t, c in self.counts[label].items() if t in keep})
         return len(total) - len(keep)
 
-    def save(self) -> None:
+    def save(self, force_fit: bool = False) -> None:
         if not self.path:
             return
         self.prune()
