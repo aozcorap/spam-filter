@@ -20,7 +20,7 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
     durchgerutscht  lag im Posteingang, der Filter hat sie geprüft und nicht gemeldet, du hast sie als Spam markiert
     provider        direkt vom Anbieter (IONOS) in den Spam-Ordner gelegt, der Filter hat sie nie gesehen (zählt nicht)
     fehlalarm       Filter hat sie gemeldet, du hast "kein Spam" gesagt
-    geloescht       gemeldet und von dir in der Web-App gelöscht (neutral, z. B. uninteressanter Newsletter)
+    geloescht       gemeldet und danach nicht mehr im Posteingang (in der Web-App gelöscht oder außerhalb weg; neutral)
     offen           gemeldet, du hast noch nicht entschieden
     """
     mails: dict[str, dict] = {}
@@ -47,6 +47,8 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
             m["ham"] = True
         elif act == "deleted":
             m["deleted"] = True
+        elif act == "gone":  # Engine: gemeldete Mail ist nicht mehr im Posteingang (außerhalb der Web-App weg)
+            m["gone"] = True
         elif act == "kept":
             m["kept"] = True
     per: dict[str, dict] = {}
@@ -58,8 +60,8 @@ def bilanz(rows: list[dict], tz: tzinfo = timezone.utc, weeks: int = 4) -> dict:
             kind = "fehlalarm"
         elif m["flag"] and (m["spam"] or m["flag"] == "moved"):
             kind = "erkannt"
-        elif m["flag"] and m["deleted"]:
-            kind = "geloescht"
+        elif m["flag"] and (m["deleted"] or m.get("gone")):
+            kind = "geloescht"  # neutral: gelöscht oder verschoben, ohne dass du es gesagt hast
         elif m["flag"]:
             kind = "offen"
         elif m["kept"]:

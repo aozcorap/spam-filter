@@ -492,6 +492,38 @@ class JsonlZeilenTest(unittest.TestCase):
             self.assertEqual(_hard_mids(path), {"a", "b"})
 
 
+class GoneTest(unittest.TestCase):
+    def test_verschwundene_gemeldete_mail_ist_neutral_nicht_offen(self):
+        from spamfilter.stats import bilanz
+        t = 1_700_000_000
+        rows = [{"ts": t, "action": "would_move", "mid": "x"}, {"ts": t + 9, "action": "gone", "mid": "x"},
+                {"ts": t, "action": "would_move", "mid": "y"}]
+        g = bilanz(rows)["gesamt"]
+        self.assertEqual((g["geloescht"], g["offen"]), (1, 1))
+
+    def test_check_gone_vermerkt_nur_fehlende_offene_mails(self):
+        import json
+        from spamfilter.engine import Engine, State
+        t = 1_700_000_000
+        class MB:
+            def find_by_mid(self, folder, mid):
+                return 7 if mid == "da" else None
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            path = d / "decisions.jsonl"
+            rows = [{"ts": t, "action": "would_move", "mid": "weg", "frm": "a"},
+                    {"ts": t, "action": "would_move", "mid": "da", "frm": "b"}]
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            e = Engine.__new__(Engine)
+            e.decisions = path
+            e.st = State(d / "state.json")
+            e.mb = MB()
+            e.cfg = type("C", (), {"inbox": "INBOX"})()
+            e._check_gone(t + 60)
+            acts = [json.loads(l)["action"] for l in path.read_text().split("\n") if l.strip()]
+            self.assertEqual(acts, ["would_move", "would_move", "gone"])
+
+
 class BilanzTest(unittest.TestCase):
     def test_zuordnung(self):
         from spamfilter.stats import bilanz
