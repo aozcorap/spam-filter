@@ -6,7 +6,7 @@ on:
       action:
         description: "deploy = ausrollen, train = einmalig lernen, sweep = vorhandene Mails im Posteingang prüfen, nginx = Web-Adresse einrichten (einmalig), restore = letzte Sicherung des Lernstands zurückspielen, status = nur anzeigen: Sicherungen, Lernstand, laufende Container"
         type: choice
-        options: [deploy, train, sweep, nginx, restore, status]
+        options: [deploy, train, sweep, nginx, restore, status, evaluate]
         default: deploy
       live:
         description: "true = Mails wirklich verschieben, false = nur Trockenlauf"
@@ -107,6 +107,10 @@ jobs:
           echo; echo '--- Freier Platz auf dem Server ---'; df -h / | tail -1
           REMOTE
 
+      - name: Auswertung (nur Zahlen, ändert nichts)
+        if: inputs.action == 'evaluate'
+        run: ssh srv "cd $DIR && docker compose build && docker compose run --rm train python -m spamfilter evaluate"
+
       - name: Lernstand zurückspielen
         if: inputs.action == 'restore'
         run: ssh srv "cd $DIR && docker compose build && docker compose stop spamfilter web && docker compose run --rm train python -m spamfilter restore"
@@ -145,5 +149,5 @@ jobs:
           ssh srv "cd $DIR && docker compose build && docker compose stop spamfilter && docker compose run --rm -e DRY_RUN=$DRYVAL train python -m spamfilter sweep"
 
       - name: Starten
-        if: inputs.action != 'nginx' && inputs.action != 'status'
+        if: inputs.action != 'nginx' && inputs.action != 'status' && inputs.action != 'evaluate'
         run: ssh srv "cd $DIR && docker compose up -d --build && sleep 75 && echo '--- Logs der letzten 90 Sekunden ---' && docker compose logs --since 90s spamfilter | tail -20; echo '--- Rechte im Container ---'; docker compose exec -T spamfilter sh -c 'id -u; ls -ln /data'"

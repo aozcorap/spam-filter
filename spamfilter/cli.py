@@ -63,7 +63,7 @@ def _build() -> tuple[Engine, Mailbox, Settings]:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="spamfilter")
-    p.add_argument("command", choices=["train", "once", "run", "web", "sweep", "backup", "restore"])
+    p.add_argument("command", choices=["train", "once", "run", "web", "sweep", "backup", "restore", "evaluate"])
     p.add_argument("name", nargs="?", default="", help="nur für restore: Name einer Sicherung (Standard: die neueste)")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -89,6 +89,9 @@ def main(argv: list[str] | None = None) -> None:
         if args.command == "train":
             ham = [f for f in os.environ.get("HAM_FOLDERS", cfg.inbox).split(",") if f]
             print(eng.bootstrap(ham))
+        elif args.command == "evaluate":
+            from . import lab
+            lab.run(mb, cfg.spam_folder, cfg.inbox, Path(os.environ.get("DATA_DIR", "data")) / "decisions.jsonl")
         elif args.command == "sweep":
             print(eng.sweep())
         elif args.command == "once":
