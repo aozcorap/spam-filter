@@ -153,6 +153,13 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
         with (data / "feedback.jsonl").open("a") as f:
             f.write(json.dumps({"mid": mid, "frm": frm, "label": label, "subject": subject}, ensure_ascii=False) + "\n")
 
+    def flagged_row(mid: str) -> dict | None:
+        """Meldung aus dem Verlauf (für Mails, die nicht mehr in der Ansicht stehen)."""
+        for r in reversed(read_decisions(data / "decisions.jsonl", 5000)):
+            if r.get("mid") == mid and r.get("action") in ("would_move", "moved"):
+                return r
+        return None
+
     def suspects(v: dict) -> list[dict]:
         return [m for m in v.get("inbox", []) if is_suspect(m, v, threshold)]
 
@@ -296,12 +303,10 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                 body.append("<div class=stat>Offen: gemeldet, aber nicht entschieden</div>")
                 for o in b["offen"][:30]:
                     m, btns = in_inbox.get(o["mid"]), ""
-                    if m is None:
-                        hint = "Nicht mehr im Posteingang (gelöscht oder verschoben)."
-                    elif m.get("ok"):
+                    if m is not None and m.get("ok"):
                         hint = "Als kein Spam gemerkt, wird gleich gezählt."
-                    else:
-                        hint = "Noch im Posteingang. Bitte entscheiden."
+                    else:  # auch ältere Mails: die Ansicht hält nur die neuesten, verschwundene sortiert der Filter aus
+                        hint = "Bitte entscheiden."
                         btns = ("<div class=row>" + self._btn("spam", o["mid"], "Ist Spam", "red", "bilanz")
                                 + self._btn("ham", o["mid"], "Kein Spam", "grey", "bilanz") + "</div>"
                                 "<div class=row>" + self._btn("del", o["mid"], "Löschen", "del", "bilanz",
@@ -361,6 +366,10 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                             feedback(mid, m["from"])
                             save_view(v)
                             return "Gemerkt: Absender wird nicht mehr aussortiert."
+                    r = flagged_row(mid)
+                    if r:
+                        feedback(mid, r.get("frm", ""))
+                        return "Gemerkt: Absender wird nicht mehr aussortiert."
                     return "Mail nicht gefunden."
                 mb = mailbox_factory()
 
@@ -389,6 +398,8 @@ def make_handler(token: str, data: Path, mailbox_factory, spam_folder: str, inbo
                             return "Mail nicht gefunden."
                         mb.move(src, uid, mb.trash_folder(trash_default))
                         gone = next((m for m in v.get(key, []) if m["mid"] == mid), None)
+                        if gone is None and key == "inbox" and (r := flagged_row(mid)):
+                            gone = {"from": r.get("frm", ""), "subject": r.get("subject", "")}
                         if gone and key == "inbox":  # nur zur Bilanz: gelöscht heißt weder Spam noch gewollte Post
                             feedback(mid, gone["from"], "deleted", gone.get("subject", ""))
                         v[key] = [m for m in v.get(key, []) if m["mid"] != mid]
