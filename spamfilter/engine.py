@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from .classifier import Classifier
+from .stats import bilanz
 from .util import is_suspect
 
 log = logging.getLogger("spamfilter")
@@ -195,6 +196,7 @@ class Engine:
                 self.clf.train(raw, "ham")
                 stats["ham_learned"] += 1
                 del self.st.data["ham_pending"][uid_s]
+        self._check_gone(now)
         view = self.update_view()
         self._maybe_push(view, stats["moved"])
         # Alte 'moved'-Einträge nach 30 Tagen vergessen
@@ -202,6 +204,26 @@ class Engine:
         self.clf.save()
         self.st.save()
         return stats
+
+    def _check_gone(self, now: float) -> None:
+        """Gemeldete Mails ohne Entscheidung, die nicht mehr im Posteingang liegen, als 'gone' vermerken.
+        Läuft höchstens stündlich und nur für die letzten 30 Tage, damit die Bilanz nicht 'offen' bleibt."""
+        if now - self.st.data.get("gone_checked", 0) < 3600:
+            return
+        self.st.data["gone_checked"] = now
+        try:
+            rows = [json.loads(l) for l in self.decisions.read_text().split("\n") if l.strip()]
+        except (OSError, ValueError):
+            return
+        for o in bilanz(rows)["offen"]:
+            if now - o["ts"] > 30 * 86400:
+                continue
+            try:
+                uid = self.mb.find_by_mid(self.cfg.inbox, o["mid"])
+            except Exception:
+                return  # Verbindung weg: später nochmal
+            if uid is None:
+                self._log_decision(action="gone", mid=o["mid"], frm=o.get("frm", ""), subject="")
 
     def process_feedback(self) -> None:
         """Rückmeldungen aus der Web-Oberfläche ('kein Spam') lernen."""
