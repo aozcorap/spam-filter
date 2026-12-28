@@ -35,7 +35,7 @@ Adresse: `https://spam.204-168-249-66.sslip.io`, Anmeldung mit `WEB_TOKEN` (mind
 - **Spam:** Inhalt des Spam-Ordners, "Doch kein Spam" holt Fehlgriffe zurück.
 - **Bilanz:** Wie gut arbeitet der Filter? Neben den Spalten zählt der Satz oben auch Spam, den IONOS direkt aussortiert hat (zählt nicht mit). Pro Woche: *erkannt* (gemeldet und wirklich Spam), *durchgerutscht* (du hast es als
   Spam markiert, der Filter nicht), *Fehlalarm* (gemeldet, aber du sagtest "Kein Spam"), *offen* (noch nicht entschieden).
-  Jede Mail im Posteingang zeigt außerdem ihren *Spam-Wert* in Prozent (bei Mails unter der Schwelle klein, bei Verdacht als rotes Schild). Gerechnet aus dem Verlauf, zählt ab dem Einbau, nicht rückwirkend. Mails aus der einmaligen Prüfung des Altbestands (`sweep`) zählen nicht mit (neue Einträge sind gekennzeichnet, ältere erkennt die Bilanz daran, dass 8 oder mehr Meldungen in einer Minute stehen).
+  Jede Mail im Posteingang zeigt außerdem ihren *Spam-Wert* in Prozent (bei Mails unter der Schwelle klein, bei Verdacht als rotes Schild). Offene Meldungen stehen darunter mit Knöpfen (Ist Spam, Kein Spam, Löschen). Gemeldete Mails, die ohne Entscheidung aus dem Posteingang verschwunden sind, zählen neutral als *gelöscht* (Prüfung alle 10 Minuten). Gerechnet aus dem Verlauf, zählt ab dem Einbau, nicht rückwirkend. Mails aus der einmaligen Prüfung des Altbestands (`sweep`) zählen nicht mit (neue Einträge sind gekennzeichnet, ältere erkennt die Bilanz daran, dass 8 oder mehr Meldungen in einer Minute stehen).
   **Wann auf Automatik umschalten:** Fehlalarme selten (Richtwert höchstens 1 auf 50 Meldungen), Erkennung mindestens etwa 80 %, und mindestens 30 bis 50 entschiedene Mails. Das sind Richtwerte, keine feste Regel. Umgeschaltet wird nur auf Zuruf: Workflow `deploy` mit `live` an.
 - **Verlauf:** was der Filter entschieden hat.
 - **Als App:** iPhone: Safari, Teilen, "Zum Home-Bildschirm" (Icon: Türsteher mit Brief). Mac: Chrome, "Seite als App installieren",
@@ -53,7 +53,7 @@ Jeder Push auf `main` (außer reine README- oder Test-Änderungen) deployt autom
 | `train` | Einmal lernen aus Spam-Ordner und Posteingang. Stoppt vorher den Filter. |
 | `sweep` | Einmal alle vorhandenen Posteingangs-Mails prüfen (trocken, mit `live` wirklich verschieben). |
 | `nginx` | Web-Adresse einrichten (nginx-Block plus Zertifikat). Nur einmal nötig. |
-| `status` | Zeigt nur an: Sicherungen, Dateien im Datenordner, laufende Container, freier Platz. Startet nichts neu. |
+| `status` | Zeigt nur an: Sicherungen, Dateien im Datenordner, laufende Container, freier Platz, Bilanz und offene Meldungen (nur Zahlen). Startet nichts neu. |
 | `restore` | Neueste Sicherung des Lernstands zurückspielen. |
 | `evaluate` | Misst auf den echten Mails, wie gut verschiedene Verfahren trennen. Ändert nichts, Protokoll enthält nur Zahlen. |
 
